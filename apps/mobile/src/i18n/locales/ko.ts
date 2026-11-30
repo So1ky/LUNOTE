@@ -11,7 +11,7 @@ const ko: Resources = {
   },
   paymentMethods: {
     PAYPAL: 'PayPal (USD)',
-    BANK_TRANSFER: '한국 계좌이체 (KRW)',
+    BANK_TRANSFER: '한국 계좌이체 (KRW, 국내 계좌만)',
   },
 
   common: {
@@ -32,9 +32,12 @@ const ko: Resources = {
     quoted: '견적 도착',
     paid: '결제 완료',
     inProgress: '진행 중',
+    awaitingConfirmation: '확인 요청',
     completed: '완료',
     cancelled: '취소됨',
     refunded: '환불됨',
+    paymentReceived: '결제 확인 중',
+    rejected: '취소됨',
   },
 
   categories: {
@@ -319,7 +322,7 @@ const ko: Resources = {
 
   pay: {
     title: '결제',
-    summary: '문의 #{{id}}',
+    summary: '견적 금액',
     secure: '포트원을 통해 PayPal이 안전하게 처리해요. LUNOTE는 카드 정보를 보지 않아요.',
     payWithPaypal: 'PayPal 또는 PayPal을 통한 신용/체크카드로 결제할 수 있어요.',
     confirming: '결제를 확인하고 있어요…',
@@ -343,6 +346,7 @@ const ko: Resources = {
       holder: '예금주',
       depositorName: '입금자명',
       depositorNote: '입금 내역을 대조할 수 있도록 입금자명을 이대로 입력해 주세요.',
+      domesticOnly: '국내 계좌이체만 가능합니다. 해외 송금은 받을 수 없으니, 해외 계좌로 결제하실 분은 PayPal로 새 문의를 등록해 주세요.',
       deadline: '{{date}}까지 입금',
       afterNote: '입금은 영업일 1일 내에 확인하고 앱으로 알려 드려요.',
       copyHint: '길게 누르면 복사할 수 있어요.',
@@ -350,7 +354,7 @@ const ko: Resources = {
   },
 
   requestDetail: {
-    title: '문의 #{{id}}',
+    title: '문의 상세',
     requested: '{{date}} 요청',
     budgetSuffix: ' · 예산 {{amount}}',
     contact: '연락 수단: {{method}}',
@@ -369,6 +373,19 @@ const ko: Resources = {
       '취소는 되돌릴 수 없어요 — 새로 문의를 다시 남겨야 해요.',
     cancelConfirm: '네, 취소할게요',
     cancelKeep: '유지하기',
+    rejectedReason: '이 요청은 진행할 수 없어요. 사유: {{reason}}',
+    awaitingConfirmation:
+      '서비스를 완료했어요. {{date}}까지 완료를 확인해 주시거나, 부족한 점이 있으면 이의를 제기해 주세요. 응답이 없으면 자동으로 완료 처리돼요.',
+    confirmCompletion: '완료 확인',
+    confirmCompletionTitle: '완료를 확인할까요?',
+    confirmCompletionMessage: '요청이 종료돼요. 이후에도 언제든 문의할 수 있어요.',
+    confirmCompletionYes: '네, 확인해요',
+    confirmCompletionNo: '아직이요',
+    dispute: '이의제기',
+    disputePlaceholder: '빠졌거나 잘못된 점을 알려 주세요…',
+    disputeSubmit: '보내기',
+    disputeCancel: '취소',
+    disputed: '{{date}}에 이의를 제기하셨어요. 확인 후 연락드릴게요.',
   },
 
   notifications: {
@@ -449,8 +466,7 @@ const ko: Resources = {
     wrongPassword: '비밀번호가 올바르지 않아요.',
     noPassword: '이 계정은 앱에서 삭제할 수 없어요. 고객센터로 문의해 주세요.',
     activeOrders:
-      '결제 후 진행 중인 서비스가 있어요. 서비스가 완료되거나 환불된 뒤 삭제할 수 있어요.',
-    contactSupport: '고객센터 문의',
+      '결제 후 진행 중인 서비스가 있어요. 서비스가 완료되거나 환불된 뒤 이 화면에서 바로 삭제할 수 있어요. 별도 문의는 필요 없어요.',
     doneTitle: '계정이 삭제되었어요',
     doneSubtitle: 'LUNOTE를 이용해 주셔서 감사합니다.',
     done: '확인',
@@ -506,6 +522,7 @@ const ko: Resources = {
     faq4q: '어떤 언어를 지원하나요?',
     faq4a: '앱은 6개 언어로 제공되며, 컨시어지 팀은 영어와 한국어로 도와드릴 수 있어요.',
     contactLabel: '문의',
+    legalLabel: '약관 및 정책',
     contactNote:
       '원하는 답을 찾지 못하셨나요? 이메일을 보내주시면 영업일 기준 1일 이내에 답변드려요.',
     emailSupport: '이메일 문의',

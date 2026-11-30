@@ -29,6 +29,8 @@ yarn-error.*
 # macOS
 .DS_Store
 *.pem
+keys/
+certs/
 
 # local env files
 .env*.local
@@ -41,3 +43,6 @@ example
 # generated native folders
 /ios
 /android
+
+# Firebase Android 설정 — EAS 파일 환경변수로 주입 (app.config.ts)
+google-services.json

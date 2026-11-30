@@ -11,7 +11,7 @@ const es: Resources = {
   },
   paymentMethods: {
     PAYPAL: 'PayPal (USD)',
-    BANK_TRANSFER: 'Transferencia bancaria coreana (KRW)',
+    BANK_TRANSFER: 'Transferencia bancaria coreana (KRW, solo cuentas nacionales)',
   },
 
   common: {
@@ -32,9 +32,12 @@ const es: Resources = {
     quoted: 'Presupuesto listo',
     paid: 'Pagado',
     inProgress: 'En curso',
+    awaitingConfirmation: 'Por confirmar',
     completed: 'Completado',
     cancelled: 'Cancelado',
     refunded: 'Reembolsado',
+    paymentReceived: 'Confirmando el pago',
+    rejected: 'Cancelada',
   },
 
   categories: {
@@ -319,7 +322,7 @@ const es: Resources = {
 
   pay: {
     title: 'Pago',
-    summary: 'SOLICITUD #{{id}}',
+    summary: 'IMPORTE DEL PRESUPUESTO',
     secure: 'Procesado de forma segura por PayPal a través de PortOne. LUNOTE nunca ve los datos de tu tarjeta.',
     payWithPaypal: 'Paga con PayPal o con tarjeta de crédito/débito a través de PayPal.',
     confirming: 'Confirmando tu pago…',
@@ -343,6 +346,7 @@ const es: Resources = {
       holder: 'Titular',
       depositorName: 'Nombre del remitente',
       depositorNote: 'Escribe esto exactamente como nombre del remitente para que podamos identificar tu transferencia.',
+      domesticOnly: 'Solo transferencias desde cuentas bancarias de Corea. No se aceptan transferencias internacionales: si pagas desde una cuenta en el extranjero, envía una nueva solicitud con PayPal.',
       deadline: 'Transfiere antes del {{date}}',
       afterNote: 'Confirmamos las transferencias en 1 día hábil y te avisamos en la app.',
       copyHint: 'Mantén pulsado un valor para copiarlo.',
@@ -350,7 +354,7 @@ const es: Resources = {
   },
 
   requestDetail: {
-    title: 'Solicitud n.º {{id}}',
+    title: 'Detalles de la solicitud',
     requested: 'Solicitado el {{date}}',
     budgetSuffix: ' · Presupuesto {{amount}}',
     contact: 'Contacto: {{method}}',
@@ -369,6 +373,19 @@ const es: Resources = {
       'Esta acción no se puede deshacer: tendrías que enviar una nueva solicitud.',
     cancelConfirm: 'Sí, cancelar',
     cancelKeep: 'Conservar',
+    rejectedReason: 'No pudimos aceptar esta solicitud. Motivo: {{reason}}',
+    awaitingConfirmation:
+      'Hemos completado tu servicio. Confirma antes del {{date}} o plantea un problema si falta algo. Sin respuesta, la solicitud se completa automáticamente.',
+    confirmCompletion: 'Confirmar finalización',
+    confirmCompletionTitle: '¿Confirmar finalización?',
+    confirmCompletionMessage: 'La solicitud se cerrará. Después podrás contactarnos cuando quieras.',
+    confirmCompletionYes: 'Sí, confirmar',
+    confirmCompletionNo: 'Todavía no',
+    dispute: 'Plantear un problema',
+    disputePlaceholder: 'Cuéntanos qué falta o está mal…',
+    disputeSubmit: 'Enviar',
+    disputeCancel: 'Cancelar',
+    disputed: 'Planteaste un problema el {{date}}. Nos encargamos y te contactaremos.',
   },
 
   notifications: {
@@ -451,8 +468,7 @@ const es: Resources = {
     wrongPassword: 'La contraseña no es correcta.',
     noPassword: 'Esta cuenta no se puede eliminar desde la app. Contacta con soporte.',
     activeOrders:
-      'Tienes un servicio pagado en curso. Podrás eliminar tu cuenta cuando se complete o se reembolse.',
-    contactSupport: 'Contactar con soporte',
+      'Tienes un servicio pagado en curso. Cuando se complete o se reembolse, podrás eliminar tu cuenta directamente aquí en la app, sin necesidad de contactarnos.',
     doneTitle: 'Tu cuenta ha sido eliminada',
     doneSubtitle: 'Gracias por usar LUNOTE.',
     done: 'Aceptar',
@@ -508,6 +524,7 @@ const es: Resources = {
     faq4q: '¿En qué idiomas ofrecen soporte?',
     faq4a: 'La app está disponible en seis idiomas y nuestro equipo de conserjería puede atenderte en inglés y coreano.',
     contactLabel: 'Contacto',
+    legalLabel: 'Legal',
     contactNote:
       '¿No encuentras tu respuesta? Escríbenos y te responderemos en un día laborable.',
     emailSupport: 'Escribir a soporte',

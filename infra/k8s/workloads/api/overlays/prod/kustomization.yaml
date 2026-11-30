@@ -4,14 +4,14 @@ namespace: prod
 resources:
   # base를 커밋 SHA로 고정한다(로컬 ../../base 아님). base는 staging과 공유하므로, 로컬 경로면 base 변경이 staging
   # 검증 전에 prod에 바로 들어간다. 승격 = 아래 ref와 newTag를 바꾸는 PR (절차: infra/k8s/README.md "prod 승격").
-  - https://github.com/So1ky/LUNOTE//infra/k8s/workloads/api/base?ref=4fed921996586ef56f61922be792cc5334d34e49
+  - https://github.com/So1ky/LUNOTE//infra/k8s/workloads/api/base?ref=1371a1f513ec91ecbf9d0dc211c9c81cc2e9bc8f
   - externalsecret.yaml
   - hpa.yaml
   - pdb.yaml
 images:
   - name: lunote-api
     newName: 695019457880.dkr.ecr.ap-northeast-2.amazonaws.com/lunote/api
-    newTag: 4fed92199658 # staging이 실제로 돌린 태그만 — 사람이 승격 PR로 바꾼다(CI는 건드리지 않는다)
+    newTag: 1371a1f513ec # staging이 실제로 돌린 태그만 — 사람이 승격 PR로 바꾼다(CI는 건드리지 않는다)
 configMapGenerator:
   - name: api-config
     options:
@@ -24,7 +24,8 @@ configMapGenerator:
       - LOG_LEVEL=info
       - S3_BUCKET=lunote-attachments-prod-695019457880
       - S3_REGION=ap-northeast-2
-      - CORS_ORIGINS=https://admin.lunoteapp.com
+      # 관리자 웹 오리진(tailnet). 브라우저가 공개 API를 직접 호출하므로 CORS 허용이 필요하다 — SHA 고정 밖이라 머지 즉시 반영·API 롤링
+      - CORS_ORIGINS=https://admin.tail3e8320.ts.net
       - SMTP_HOST=smtp-relay.brevo.com
       - SMTP_PORT=587
       # 수동 계좌이체 법인 계좌 — 비밀 아님(앱 결제 화면에 그대로 노출). 미설정이면 계좌이체 결제 시도만 503.

@@ -8,8 +8,13 @@ import { ConfigService } from '@nestjs/config';
 import { PaymentMethod, Prisma, RequestStatus } from '@prisma/client';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
+import {
+  addBusinessDays,
+  CONFIRMATION_BUSINESS_DAYS,
+} from '../quote-requests/business-days';
 import { StorageService } from '../storage/storage.service';
 import { CreateQuoteDto } from './dto/create-quote.dto';
+import type { AdminSettableStatus } from './dto/update-request-status.dto';
 
 /** 결제수단 → 견적 통화. 관리자는 통화를 고르지 않는다 (스펙 §3-2) */
 const CURRENCY_BY_METHOD: Record<PaymentMethod, string> = {
@@ -26,6 +31,17 @@ const MAX_BY_CURRENCY: Record<string, number> = {
   KRW: 100_000_000,
 };
 
+/**
+ * 관리자 수동 전이 — 목표 상태 → 요구되는 현재 상태 (건너뛰기 불가).
+ * PAYMENT_RECEIVED → PAID는 PayPal 결제의 관리자 확인 (2026-10-20 기획 결정, ARCHITECTURE §7)
+ */
+const REQUIRED_CURRENT: Record<AdminSettableStatus, RequestStatus> = {
+  [RequestStatus.PAID]: RequestStatus.PAYMENT_RECEIVED,
+  [RequestStatus.IN_PROGRESS]: RequestStatus.PAID,
+  [RequestStatus.AWAITING_CONFIRMATION]: RequestStatus.IN_PROGRESS, // 완료 통지
+  [RequestStatus.COMPLETED]: RequestStatus.AWAITING_CONFIRMATION, // 관리자 강제 완료 — 고객 확인·자동 완료의 비상 대체
+};
+
 /** 관리자 화면용 — 사용자 요약 정보를 포함해 노출한다 */
 const ADMIN_REQUEST_SELECT = {
   id: true,
@@ -37,6 +53,11 @@ const ADMIN_REQUEST_SELECT = {
   description: true,
   contactMethod: true,
   status: true,
+  rejectionReason: true,
+  completionNoticedAt: true,
+  confirmationDeadlineAt: true,
+  disputeReason: true,
+  disputedAt: true,
   createdAt: true,
   updatedAt: true,
   user: {
@@ -212,6 +233,131 @@ export class AdminQuoteRequestsService {
     this.notifications.enqueueUserPush({
       type: 'USER_PUSH',
       userId: request.user.id,
+      requestId,
+      ...notice,
+    });
+
+    return this.findOne(requestId);
+  }
+
+  /**
+   * 거절 — REVIEWING(견적 전)에서만. 사유는 저장·감사 로그·사용자 알림 본문으로 모두 남긴다.
+   * 사용자 취소(CANCELLED)와 다른 종결 상태 (ARCHITECTURE §7 REJECTED)
+   */
+  async reject(requestId: number, reason: string, adminId: string) {
+    const request = await this.prisma.quoteRequest.findFirst({
+      where: { id: requestId, user: { deletedAt: null } },
+      select: { status: true, userId: true },
+    });
+    if (!request) {
+      throw new NotFoundException('Quote request not found');
+    }
+    if (request.status !== RequestStatus.REVIEWING) {
+      throw new ConflictException(
+        `Cannot reject a request in ${request.status} status`,
+      );
+    }
+
+    const notice = await this.prisma.$transaction(async (tx) => {
+      // 상태 조건을 다시 걸어 동시 견적 발송·사용자 취소와의 경쟁을 차단
+      const { count } = await tx.quoteRequest.updateMany({
+        where: { id: requestId, status: RequestStatus.REVIEWING },
+        data: { status: RequestStatus.REJECTED, rejectionReason: reason },
+      });
+      if (count === 0) {
+        throw new ConflictException('Request status changed concurrently');
+      }
+      await tx.adminAuditLog.create({
+        data: {
+          adminId,
+          action: 'REQUEST_REJECTED',
+          targetType: 'QUOTE_REQUEST',
+          targetId: String(requestId),
+          detail: { reason },
+        },
+      });
+      return this.notifications.notifyUserRequestRejected(tx, {
+        requestId,
+        ownerId: request.userId,
+        reason,
+      });
+    });
+    // 푸시는 커밋 뒤에 — 인앱 알림이 원천 (견적 발송과 동일)
+    this.notifications.enqueueUserPush({
+      type: 'USER_PUSH',
+      userId: request.userId,
+      requestId,
+      ...notice,
+    });
+
+    return this.findOne(requestId);
+  }
+
+  /**
+   * 상태 수동 전이 — PAYMENT_RECEIVED → PAID(PayPal 결제 확인), PAID → IN_PROGRESS, IN_PROGRESS → COMPLETED.
+   * 감사 로그·사용자 알림은 같은 트랜잭션
+   */
+  async updateStatus(
+    requestId: number,
+    status: AdminSettableStatus,
+    adminId: string,
+  ) {
+    const from = REQUIRED_CURRENT[status];
+    // 탈퇴 사용자의 문의는 findOne과 같은 조건으로 제외 (탈퇴 계정에 알림을 만들지 않도록)
+    const request = await this.prisma.quoteRequest.findFirst({
+      where: { id: requestId, user: { deletedAt: null } },
+      select: { status: true, userId: true },
+    });
+    if (!request) {
+      throw new NotFoundException('Quote request not found');
+    }
+    if (request.status !== from) {
+      throw new ConflictException(
+        `Cannot move a request in ${request.status} status to ${status}`,
+      );
+    }
+
+    // 완료 통지면 통지 시각과 확인 기한(+5영업일)을 함께 기록 — 자동 완료 스캔과 앱 표시가 이 값을 쓴다
+    const noticedAt = new Date();
+    const completionFields =
+      status === RequestStatus.AWAITING_CONFIRMATION
+        ? {
+            completionNoticedAt: noticedAt,
+            confirmationDeadlineAt: addBusinessDays(
+              noticedAt,
+              CONFIRMATION_BUSINESS_DAYS,
+            ),
+          }
+        : {};
+
+    const notice = await this.prisma.$transaction(async (tx) => {
+      // 상태 조건을 where에 다시 걸어 동시 클릭·웹훅(환불)과의 경쟁을 차단
+      const { count } = await tx.quoteRequest.updateMany({
+        where: { id: requestId, status: from },
+        data: { status, ...completionFields },
+      });
+      if (count === 0) {
+        throw new ConflictException('Request status changed concurrently');
+      }
+      await tx.adminAuditLog.create({
+        data: {
+          adminId,
+          action: 'REQUEST_STATUS_CHANGED',
+          targetType: 'QUOTE_REQUEST',
+          targetId: String(requestId),
+          detail: { from, to: status },
+        },
+      });
+      return this.notifications.notifyUserWorkStatus(tx, {
+        requestId,
+        ownerId: request.userId,
+        status,
+      });
+    });
+    // 푸시는 커밋 뒤에 — 인앱 알림이 원천 (견적 발송과 동일)
+    this.notifications.enqueueUserPush({
+      type: 'USER_PUSH',
+      userId: request.userId,
       requestId,
       ...notice,
     });

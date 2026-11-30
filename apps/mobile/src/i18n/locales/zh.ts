@@ -11,7 +11,7 @@ const zh: Resources = {
   },
   paymentMethods: {
     PAYPAL: 'PayPal（美元）',
-    BANK_TRANSFER: '韩国银行转账（韩元）',
+    BANK_TRANSFER: '韩国银行转账（韩元，仅限韩国境内账户）',
   },
 
   common: {
@@ -32,9 +32,12 @@ const zh: Resources = {
     quoted: '报价已出',
     paid: '已支付',
     inProgress: '进行中',
+    awaitingConfirmation: '待确认',
     completed: '已完成',
     cancelled: '已取消',
     refunded: '已退款',
+    paymentReceived: '付款确认中',
+    rejected: '已取消',
   },
 
   categories: {
@@ -319,7 +322,7 @@ const zh: Resources = {
 
   pay: {
     title: '支付',
-    summary: '请求 #{{id}}',
+    summary: '报价金额',
     secure: '由PayPal通过PortOne安全处理。LUNOTE不会看到您的卡片信息。',
     payWithPaypal: '可使用PayPal或通过PayPal使用信用卡/借记卡支付。',
     confirming: '正在确认您的付款…',
@@ -342,6 +345,7 @@ const zh: Resources = {
       holder: '户名',
       depositorName: '付款人姓名',
       depositorNote: '请按此填写付款人姓名，以便我们核对转账。',
+      domesticOnly: '仅支持韩国境内银行转账，不接受跨境汇款。如使用海外账户付款，请通过PayPal重新提交请求。',
       deadline: '请在 {{date}} 前转账',
       afterNote: '我们将在 1 个工作日内确认转账并通过应用通知您。',
       copyHint: '长按即可复制。',
@@ -349,7 +353,7 @@ const zh: Resources = {
   },
 
   requestDetail: {
-    title: '申请 #{{id}}',
+    title: '申请详情',
     requested: '申请于 {{date}}',
     budgetSuffix: ' · 预算 {{amount}}',
     contact: '联系方式：{{method}}',
@@ -368,6 +372,19 @@ const zh: Resources = {
       '此操作无法撤销，您需要重新提交申请。',
     cancelConfirm: '确认取消',
     cancelKeep: '保留',
+    rejectedReason: '我们无法受理此请求。原因：{{reason}}',
+    awaitingConfirmation:
+      '您的服务已完成。请在{{date}}前确认完成，如有遗漏请提出异议。若无回应，请求将自动完成。',
+    confirmCompletion: '确认完成',
+    confirmCompletionTitle: '确认完成？',
+    confirmCompletionMessage: '请求将被关闭。之后您仍可随时联系我们。',
+    confirmCompletionYes: '是，确认',
+    confirmCompletionNo: '还没有',
+    dispute: '提出异议',
+    disputePlaceholder: '请告诉我们缺少或有误的地方…',
+    disputeSubmit: '发送',
+    disputeCancel: '取消',
+    disputed: '您于{{date}}提出了异议。我们正在处理并将与您联系。',
   },
 
   notifications: {
@@ -447,8 +464,7 @@ const zh: Resources = {
     goBack: '返回',
     wrongPassword: '密码不正确。',
     noPassword: '此账户无法在应用内删除，请联系客服。',
-    activeOrders: '你有已付款且正在进行的服务。服务完成或退款后即可删除账户。',
-    contactSupport: '联系客服',
+    activeOrders: '你有已付款且正在进行的服务。服务完成或退款后，可直接在此页面删除账户，无需联系我们。',
     doneTitle: '你的账户已删除',
     doneSubtitle: '感谢使用 LUNOTE。',
     done: '确定',
@@ -504,6 +520,7 @@ const zh: Resources = {
     faq4q: '你们支持哪些语言？',
     faq4a: '本应用提供六种语言，我们的礼宾团队可用英语和韩语为您提供协助。',
     contactLabel: '联系我们',
+    legalLabel: '法律信息',
     contactNote:
       '没找到答案？给我们发邮件，我们将在一个工作日内回复您。',
     emailSupport: '邮件客服',

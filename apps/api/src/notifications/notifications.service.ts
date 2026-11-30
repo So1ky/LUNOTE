@@ -1,7 +1,9 @@
 import { InjectQueue } from '@nestjs/bullmq';
 import { Injectable, Logger } from '@nestjs/common';
-import { Prisma, UserRole } from '@prisma/client';
+import { Prisma, RequestStatus, UserRole } from '@prisma/client';
 import { Queue } from 'bullmq';
+
+import { userNoticeTitle, type UserNoticeKind } from './user-notice-copy';
 
 export const NOTIFICATIONS_QUEUE = 'notifications';
 
@@ -29,6 +31,12 @@ export type AdminPaymentPaidEmailJob = {
   provider: string;
 };
 
+/** 고객 이의제기 → 관리자 메일 (커밋 후 등록). 사유는 잡에 싣지 않고 발송 시 조회 — 완료 잡이 Redis에 남기 때문 */
+export type AdminDisputeEmailJob = {
+  type: 'ADMIN_DISPUTE_EMAIL';
+  requestId: number;
+};
+
 /** 사용자 기기 푸시 — 인앱 알림이 원천이고 제목·본문을 그대로 복사한다 (커밋 후 등록) */
 export type UserPushJob = {
   type: 'USER_PUSH';
@@ -39,7 +47,7 @@ export type UserPushJob = {
 };
 
 export type NotificationJob =
-  AdminEmailJob | AdminPaymentPaidEmailJob | UserPushJob;
+  AdminEmailJob | AdminPaymentPaidEmailJob | AdminDisputeEmailJob | UserPushJob;
 
 @Injectable()
 export class NotificationsService {
@@ -105,6 +113,15 @@ export class NotificationsService {
     });
   }
 
+  /** 수신자의 프로필 언어 — 알림이 만들어지는 시점의 값으로 문구가 고정된다 */
+  private async languageOf(tx: Prisma.TransactionClient, userId: string) {
+    const user = await tx.user.findUnique({
+      where: { id: userId },
+      select: { language: true },
+    });
+    return user?.language ?? null;
+  }
+
   /** 견적 발송 → 문의 소유자에게 인앱 알림 행 생성 (견적 발행 트랜잭션 안에서 호출) */
   async notifyUserQuoteSent(
     tx: Prisma.TransactionClient,
@@ -115,10 +132,13 @@ export class NotificationsService {
       currency: string;
     },
   ) {
-    const amountText = formatAmount(data.amount, data.currency);
+    // 사용자 알림은 제목만, 수신자의 프로필 언어로 — 문의 번호·금액은 탭해서 보는 상세에 있다 (2026-10-11 결정)
     const notice = {
-      title: 'Your quote is ready',
-      body: `Request #${data.requestId} · ${amountText}`,
+      title: userNoticeTitle(
+        'QUOTE_SENT',
+        await this.languageOf(tx, data.ownerId),
+      ),
+      body: '',
     };
     await tx.notification.create({
       data: {
@@ -131,43 +151,147 @@ export class NotificationsService {
     return notice;
   }
 
-  /** 결제 확정 → 소유자 + 모든 관리자에게 인앱 알림 (결제 확정 트랜잭션 안에서 호출) */
-  async notifyPaymentPaid(
+  /**
+   * 관리자의 상태 전이(PAID·IN_PROGRESS·COMPLETED) → 소유자에게 인앱 알림.
+   * PAID는 PayPal 결제의 관리자 확인(PAYMENT_RECEIVED → PAID) — 계좌이체 입금 확인(markPaid)과 같은 PAYMENT_PAID 문구.
+   * 상태 전이와 같은 트랜잭션으로 호출한다 (견적 알림과 같은 규칙)
+   */
+  async notifyUserWorkStatus(
     tx: Prisma.TransactionClient,
     data: {
       requestId: number;
       ownerId: string;
+      status:
+        | typeof RequestStatus.PAID
+        | typeof RequestStatus.IN_PROGRESS
+        | typeof RequestStatus.AWAITING_CONFIRMATION
+        | typeof RequestStatus.COMPLETED;
+    },
+  ) {
+    const kind: UserNoticeKind =
+      data.status === RequestStatus.PAID
+        ? 'PAYMENT_PAID'
+        : data.status === RequestStatus.IN_PROGRESS
+          ? 'WORK_STARTED'
+          : data.status === RequestStatus.AWAITING_CONFIRMATION
+            ? 'COMPLETION_NOTICE'
+            : 'WORK_COMPLETED';
+    const notice = {
+      title: userNoticeTitle(kind, await this.languageOf(tx, data.ownerId)),
+      body: '',
+    };
+    await tx.notification.create({
+      data: {
+        userId: data.ownerId,
+        type: kind,
+        ...notice,
+        requestId: data.requestId,
+      },
+    });
+    return notice;
+  }
+
+  /** 환불 반영(PortOne 웹훅·관리자 계좌이체 환불 기록) → 소유자에게 인앱 알림. 환불 전이와 같은 트랜잭션 */
+  async notifyPaymentRefunded(
+    tx: Prisma.TransactionClient,
+    data: { requestId: number; ownerId: string },
+  ) {
+    const notice = {
+      title: userNoticeTitle(
+        'PAYMENT_REFUNDED',
+        await this.languageOf(tx, data.ownerId),
+      ),
+      body: '',
+    };
+    await tx.notification.create({
+      data: {
+        userId: data.ownerId,
+        type: 'PAYMENT_REFUNDED',
+        ...notice,
+        requestId: data.requestId,
+      },
+    });
+    return notice;
+  }
+
+  /** 관리자 거절 → 소유자에게 인앱 알림. 본문은 관리자가 적은 사유 그대로 (거절 트랜잭션 안에서 호출) */
+  async notifyUserRequestRejected(
+    tx: Prisma.TransactionClient,
+    data: { requestId: number; ownerId: string; reason: string },
+  ) {
+    const notice = {
+      title: userNoticeTitle(
+        'REQUEST_REJECTED',
+        await this.languageOf(tx, data.ownerId),
+      ),
+      body: data.reason,
+    };
+    await tx.notification.create({
+      data: {
+        userId: data.ownerId,
+        type: 'REQUEST_REJECTED',
+        ...notice,
+        requestId: data.requestId,
+      },
+    });
+    return notice;
+  }
+
+  /** 고객 이의제기 → 모든 관리자에게 인앱 알림, 본문 = 사유 (이의제기 트랜잭션 안에서 호출) */
+  async notifyAdminsDispute(
+    tx: Prisma.TransactionClient,
+    data: { requestId: number; reason: string },
+  ) {
+    const admins = await tx.user.findMany({
+      where: { role: UserRole.ADMIN },
+      select: { id: true },
+    });
+    if (admins.length === 0) {
+      this.logger.error(
+        `이의제기를 알릴 관리자 계정이 없습니다 (request #${data.requestId})`,
+      );
+      return;
+    }
+    await tx.notification.createMany({
+      data: admins.map((a) => ({
+        userId: a.id,
+        type: 'REQUEST_DISPUTED',
+        title: `Customer disputed completion #${data.requestId}`,
+        body: data.reason,
+        requestId: data.requestId,
+      })),
+    });
+  }
+
+  /**
+   * 결제 행 PAID → 모든 관리자에게 인앱 알림 (결제 확정 트랜잭션 안에서 호출).
+   * 사용자 알림은 문의가 PAID가 되는 시점에 notifyUserWorkStatus(PAID)로 — 계좌이체는 같은 트랜잭션, PayPal은 관리자 확인 때
+   */
+  async notifyAdminsPaymentPaid(
+    tx: Prisma.TransactionClient,
+    data: {
+      requestId: number;
       amount: string;
       currency: string;
+      awaitingAdminConfirm: boolean;
     },
   ) {
     const amountText = formatAmount(data.amount, data.currency);
-    const notice = {
-      title: 'Payment received',
-      body: `Request #${data.requestId} · ${amountText} — we're getting started`,
-    };
     const admins = await tx.user.findMany({
       where: { role: UserRole.ADMIN },
       select: { id: true },
     });
     await tx.notification.createMany({
-      data: [
-        {
-          userId: data.ownerId,
-          type: 'PAYMENT_PAID',
-          ...notice,
-          requestId: data.requestId,
-        },
-        ...admins.map((a) => ({
-          userId: a.id,
-          type: 'PAYMENT_PAID',
-          title: `Payment received #${data.requestId}`,
-          body: `${amountText} · start the work`,
-          requestId: data.requestId,
-        })),
-      ],
+      data: admins.map((a) => ({
+        userId: a.id,
+        type: 'PAYMENT_PAID',
+        title: `Payment received #${data.requestId}`,
+        body: data.awaitingAdminConfirm
+          ? `${amountText} · confirm the payment in admin`
+          : `${amountText} · start the work`,
+        requestId: data.requestId,
+      })),
     });
-    return notice;
   }
 
   /**

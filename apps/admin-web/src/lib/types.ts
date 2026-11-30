@@ -11,10 +11,13 @@ export type Category =
 export type RequestStatus =
   | 'REVIEWING'
   | 'QUOTED'
+  | 'PAYMENT_RECEIVED'
   | 'PAID'
   | 'IN_PROGRESS'
+  | 'AWAITING_CONFIRMATION'
   | 'COMPLETED'
   | 'CANCELLED'
+  | 'REJECTED'
   | 'REFUNDED';
 
 export const CATEGORY_META: Record<Category, { emoji: string; label: string }> = {
@@ -29,11 +32,54 @@ export const CATEGORY_META: Record<Category, { emoji: string; label: string }> =
 export const STATUS_META: Record<RequestStatus, { label: string; color: string }> = {
   REVIEWING: { label: 'Reviewing', color: 'var(--warning)' },
   QUOTED: { label: 'Quote sent', color: 'var(--purple)' },
+  PAYMENT_RECEIVED: { label: 'Confirming payment', color: 'var(--warning)' }, // PayPal 결제 검증됨, 관리자 확인 대기
   PAID: { label: 'Paid', color: 'var(--success)' },
   IN_PROGRESS: { label: 'In progress', color: 'var(--info)' },
+  AWAITING_CONFIRMATION: { label: 'Awaiting confirmation', color: 'var(--purple)' }, // 완료 통지됨 — 고객 확인·5영업일 자동 완료 대기
   COMPLETED: { label: 'Completed', color: 'var(--text-muted)' },
   CANCELLED: { label: 'Cancelled', color: 'var(--danger)' },
+  REJECTED: { label: 'Rejected', color: 'var(--danger)' },
   REFUNDED: { label: 'Refunded', color: 'var(--text-muted)' },
+};
+
+/**
+ * 관리자가 수동으로 옮길 수 있는 다음 상태 — 서버 REQUIRED_CURRENT와 동일(PAYMENT_RECEIVED → PAID → IN_PROGRESS → AWAITING_CONFIRMATION).
+ * COMPLETED는 관리자가 만들지 않는다 — 고객 확인 또는 5영업일 경과 자동 완료 (약관 제6조)
+ */
+export const WORK_TRANSITIONS: Partial<
+  Record<
+    RequestStatus,
+    {
+      to: 'PAID' | 'IN_PROGRESS' | 'AWAITING_CONFIRMATION';
+      hint: string;
+      buttonLabel: string;
+      confirmTitle: string;
+      doneMessage: string;
+    }
+  >
+> = {
+  // PayPal: PortOne 웹훅이 결제를 검증해 놓은 상태 — 관리자가 확인해야 PAID (계좌이체의 입금 확인과 같은 수동 단계)
+  PAYMENT_RECEIVED: {
+    to: 'PAID',
+    hint: 'PayPal payment was verified by PortOne. Confirm it to mark the request as paid and notify the customer.',
+    buttonLabel: 'Confirm payment',
+    confirmTitle: 'Confirm this PayPal payment?',
+    doneMessage: 'Payment confirmed',
+  },
+  PAID: {
+    to: 'IN_PROGRESS',
+    hint: 'Payment is confirmed. Mark the request as in progress once you start working on it.',
+    buttonLabel: 'Start work',
+    confirmTitle: 'Start work on this request?',
+    doneMessage: 'Request is now in progress',
+  },
+  IN_PROGRESS: {
+    to: 'AWAITING_CONFIRMATION',
+    hint: 'Once everything has been delivered, notify the customer. They have 5 business days to confirm or dispute; with no response the request completes automatically.',
+    buttonLabel: 'Notify completion',
+    confirmTitle: 'Notify the customer that the service is complete?',
+    doneMessage: 'Completion notice sent',
+  },
 };
 
 export type AdminUser = {
@@ -100,6 +146,11 @@ export type AdminQuoteRequest = {
   contactMethod: string;
   paymentMethod: PaymentMethod;
   status: RequestStatus;
+  rejectionReason: string | null; // REJECTED일 때만 — 고객에게도 그대로 보인다
+  completionNoticedAt: string | null; // AWAITING_CONFIRMATION 통지 시각
+  confirmationDeadlineAt: string | null; // 통지 + 5영업일 — 지나면 자동 COMPLETED
+  disputeReason: string | null; // 고객 이의제기 사유 — IN_PROGRESS 복귀 시 저장
+  disputedAt: string | null;
   createdAt: string;
   updatedAt: string;
   user: AdminUser;

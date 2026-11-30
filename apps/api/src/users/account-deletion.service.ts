@@ -24,10 +24,12 @@ export type AccountCleanupJob = { userId: string };
 export const deletedEmail = (userId: string) =>
   `deleted+${userId}@deleted.lunoteapp.invalid`;
 
-/** 결제가 끝나 서비스가 진행 중인 상태 — 완료·환불 전 탈퇴 불가 */
+/** 결제가 끝나 서비스가 진행 중인 상태 — 완료·환불 전 탈퇴 불가 (PAYMENT_RECEIVED: 돈은 받았고 관리자 확인 대기) */
 const BLOCKING: RequestStatus[] = [
+  RequestStatus.PAYMENT_RECEIVED,
   RequestStatus.PAID,
   RequestStatus.IN_PROGRESS,
+  RequestStatus.AWAITING_CONFIRMATION, // 완료 확인 대기 — 고객이 확인·이의제기할 창이 열려 있다
 ];
 const CANCELLABLE: RequestStatus[] = [
   RequestStatus.REVIEWING,

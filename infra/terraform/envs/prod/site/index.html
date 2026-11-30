@@ -58,6 +58,25 @@
     margin-bottom: 1.1rem;
   }
   .desc:lang(ko) { word-break: keep-all; }
+  .store-links {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.75rem;
+    margin-top: 1.4rem;
+  }
+  .store-links a {
+    border: 1px solid var(--moon);
+    border-radius: 999px;
+    padding: 0.7rem 1.4rem;
+    font-size: 1rem;
+    text-decoration: none;
+    transition: background-color 0.2s, color 0.2s;
+  }
+  .store-links a:hover {
+    background: var(--moon);
+    color: var(--night);
+  }
   section {
     width: 100%;
     max-width: 40rem;
@@ -199,7 +218,11 @@
   <p class="tagline">A concierge for life in Korea.</p>
   <p class="desc">LUNOTE helps foreigners moving to or living in Korea handle the hard parts — housing, phone plans, banking, healthcare and more — through a simple request-and-quote service with vetted local partners.</p>
   <p class="desc" lang="ko">한국에 거주 중이거나 입국을 앞둔 외국인을 위한 컨시어지 서비스입니다.</p>
-  <p class="desc">The LUNOTE app is in development and will launch on iOS and Android.</p>
+  <p class="desc">The LUNOTE app is available on iOS and Android.</p>
+  <p class="store-links">
+    <a href="https://apps.apple.com/app/id6821768153">Download on the App Store</a>
+    <a href="https://play.google.com/store/apps/details?id=com.lunoteapp">Get it on Google Play</a>
+  </p>
 </header>
 
 <section aria-labelledby="services-title">
@@ -272,9 +295,13 @@
       <dd>720-86-04050</dd>
     </div>
     <div>
+      <dt>Mail-order business registration no.</dt>
+      <dd>2026-용인수지-3349 <span class="ko" lang="ko">통신판매업 신고번호</span></dd>
+    </div>
+    <div>
       <dt>Address</dt>
-      <dd>101-dong 2003-ho, 388 Poeun-daero, Suji-gu, Yongin-si, Gyeonggi-do, Republic of Korea
-        <span class="ko" lang="ko">경기도 용인시 수지구 포은대로 388, 101동 2003호</span></dd>
+      <dd>801-ho R29, Pungsan Plaza, 17 Jukjeon-ro, Giheung-gu, Yongin-si, Gyeonggi-do, Republic of Korea
+        <span class="ko" lang="ko">경기도 용인시 기흥구 죽전로 17, 801호내 알29(보정동, 풍산프라자)</span></dd>
     </div>
     <div>
       <dt>Contact</dt>
@@ -316,7 +343,7 @@
     <a href="/delete-account">Delete account</a>
   </p>
   <p>Lunote Inc. <span lang="ko">(주식회사 루노테)</span> · Business registration no. 720-86-04050</p>
-  <!-- TODO(0-6): 통신판매업 신고번호 수령 후 아래 줄 활성화 — <p>Mail-order business registration no. 제0000-경기용인-0000호</p> -->
+  <p>Mail-order business registration no. 2026-용인수지-3349</p>
   <p>© 2026 Lunote Inc. All rights reserved.</p>
 </footer>
 <!-- 주소 수집 봇 대응: 소스에 메일 주소를 평문으로 두지 않고 여기서 조립한다 (스크립트 미실행 시 위 대체 표기가 보인다) -->

@@ -17,6 +17,7 @@ import { Card } from '@/components/ui/card';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Screen } from '@/components/ui/screen';
 import { ScreenHeader } from '@/components/ui/screen-header';
+import { TextField } from '@/components/ui/text-field';
 import { Brand, Radius, Spacing } from '@/constants/theme';
 import { useTranslation } from '@/i18n';
 import { ApiError } from '@/lib/api';
@@ -24,6 +25,8 @@ import { useAuth } from '@/lib/auth-context';
 import {
   CATEGORY_META,
   cancelQuoteRequest,
+  confirmCompletion,
+  disputeCompletion,
   formatAmount,
   formatDate,
   getQuoteRequest,
@@ -41,6 +44,11 @@ export default function RequestDetailScreen() {
   const [error, setError] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState(false);
   const [confirmingCancel, setConfirmingCancel] = useState(false);
+  // 완료 확인 절차 (AWAITING_CONFIRMATION) — 확인은 다이얼로그, 이의제기는 인라인 입력
+  const [confirmingDone, setConfirmingDone] = useState(false);
+  const [disputing, setDisputing] = useState(false);
+  const [disputeText, setDisputeText] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
   // effect 내 직접 fetch — cancelled 플래그로 언마운트/stale 응답을 가드한다
   useEffect(() => {
@@ -75,6 +83,36 @@ export default function RequestDetailScreen() {
     }
   };
 
+  const onConfirmCompletion = async () => {
+    if (!token) return;
+    setSubmitting(true);
+    setError(null);
+    try {
+      setRequest(await confirmCompletion(token, id));
+      setConfirmingDone(false);
+    } catch (e) {
+      setConfirmingDone(false);
+      setError(e instanceof ApiError ? e.message : t('common.somethingWrong'));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const onDispute = async () => {
+    if (!token || disputeText.trim().length === 0) return;
+    setSubmitting(true);
+    setError(null);
+    try {
+      setRequest(await disputeCompletion(token, id, disputeText.trim()));
+      setDisputing(false);
+      setDisputeText('');
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : t('common.somethingWrong'));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const cancellable =
     request?.status === 'REVIEWING' || request?.status === 'QUOTED';
   // 만료 판정은 서버가 강제한다 — UI는 표시·버튼 숨김만 담당 (기준 시각은 마운트 시점 고정)
@@ -85,7 +123,7 @@ export default function RequestDetailScreen() {
 
   return (
     <Screen>
-      <ScreenHeader back title={t('requestDetail.title', { id: params.id })} />
+      <ScreenHeader back title={t('requestDetail.title')} />
 
       {!request && !error && <ActivityIndicator color={Brand.purple} />}
 
@@ -194,15 +232,99 @@ export default function RequestDetailScreen() {
                 />
               )}
             </Card>
+          ) : request.status === 'REVIEWING' ? (
+            <Card>
+              <ThemedText type="small" themeColor="textSecondary">
+                {t('requestDetail.reviewing')}
+              </ThemedText>
+            </Card>
           ) : (
-            request.status === 'REVIEWING' && (
+            request.status === 'REJECTED' && (
               <Card>
                 <ThemedText type="small" themeColor="textSecondary">
-                  {t('requestDetail.reviewing')}
+                  {t('requestDetail.rejectedReason', {
+                    reason: request.rejectionReason ?? '',
+                  })}
                 </ThemedText>
               </Card>
             )
           )}
+
+          {request.status === 'AWAITING_CONFIRMATION' && (
+            <Card style={styles.actions}>
+              {/* 기한은 서버가 항상 함께 저장하지만, 없더라도 확인·이의제기 버튼은 남긴다 */}
+              {request.confirmationDeadlineAt && (
+                <ThemedText type="small" themeColor="textSecondary">
+                  {t('requestDetail.awaitingConfirmation', {
+                    date: formatDate(request.confirmationDeadlineAt, locale),
+                  })}
+                </ThemedText>
+              )}
+              <Button
+                label={t('requestDetail.confirmCompletion')}
+                size="lg"
+                disabled={submitting}
+                onPress={() => setConfirmingDone(true)}
+              />
+              {disputing ? (
+                <>
+                  <TextField
+                    placeholder={t('requestDetail.disputePlaceholder')}
+                    value={disputeText}
+                    onChangeText={setDisputeText}
+                    multiline
+                    maxLength={500}
+                    style={styles.disputeInput}
+                  />
+                  {error && (
+                    <ThemedText type="small" style={styles.error}>
+                      {error}
+                    </ThemedText>
+                  )}
+                  <Button
+                    label={t('requestDetail.disputeSubmit')}
+                    variant="outline"
+                    disabled={submitting || disputeText.trim().length === 0}
+                    onPress={() => void onDispute()}
+                  />
+                  <Button
+                    label={t('requestDetail.disputeCancel')}
+                    variant="ghost"
+                    disabled={submitting}
+                    onPress={() => setDisputing(false)}
+                  />
+                </>
+              ) : (
+                <Button
+                  label={t('requestDetail.dispute')}
+                  variant="outline"
+                  disabled={submitting}
+                  onPress={() => setDisputing(true)}
+                />
+              )}
+            </Card>
+          )}
+
+          {request.status === 'IN_PROGRESS' && request.disputedAt && (
+            <Card>
+              <ThemedText type="small" themeColor="textSecondary">
+                {t('requestDetail.disputed', {
+                  date: formatDate(request.disputedAt, locale),
+                })}
+              </ThemedText>
+            </Card>
+          )}
+
+          <ConfirmDialog
+            visible={confirmingDone}
+            title={t('requestDetail.confirmCompletionTitle')}
+            message={t('requestDetail.confirmCompletionMessage')}
+            confirmLabel={t('requestDetail.confirmCompletionYes')}
+            dismissLabel={t('requestDetail.confirmCompletionNo')}
+            loading={submitting}
+            onConfirm={() => void onConfirmCompletion()}
+            onDismiss={() => setConfirmingDone(false)}
+          />
 
           {cancellable && (
             <Button
@@ -236,6 +358,13 @@ export default function RequestDetailScreen() {
 const styles = StyleSheet.create({
   body: {
     gap: Spacing.md,
+  },
+  actions: {
+    gap: Spacing.sm,
+  },
+  disputeInput: {
+    minHeight: 96,
+    textAlignVertical: 'top',
   },
   error: {
     color: Brand.danger,

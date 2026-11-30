@@ -11,7 +11,7 @@ const de: Resources = {
   },
   paymentMethods: {
     PAYPAL: 'PayPal (USD)',
-    BANK_TRANSFER: 'Koreanische Banküberweisung (KRW)',
+    BANK_TRANSFER: 'Koreanische Banküberweisung (KRW, nur Inlandskonten)',
   },
 
   common: {
@@ -32,9 +32,12 @@ const de: Resources = {
     quoted: 'Angebot bereit',
     paid: 'Bezahlt',
     inProgress: 'In Bearbeitung',
+    awaitingConfirmation: 'Bitte bestätigen',
     completed: 'Abgeschlossen',
     cancelled: 'Storniert',
     refunded: 'Erstattet',
+    paymentReceived: 'Zahlung wird geprüft',
+    rejected: 'Storniert',
   },
 
   categories: {
@@ -319,7 +322,7 @@ const de: Resources = {
 
   pay: {
     title: 'Bezahlung',
-    summary: 'ANFRAGE #{{id}}',
+    summary: 'ANGEBOTSBETRAG',
     secure: 'Sicher verarbeitet von PayPal über PortOne. LUNOTE sieht deine Kartendaten nie.',
     payWithPaypal: 'Bezahle mit PayPal oder per Kredit-/Debitkarte über PayPal.',
     confirming: 'Zahlung wird bestätigt…',
@@ -343,6 +346,7 @@ const de: Resources = {
       holder: 'Kontoinhaber',
       depositorName: 'Absendername',
       depositorNote: 'Geben Sie genau diesen Absendernamen an, damit wir Ihre Überweisung zuordnen können.',
+      domesticOnly: 'Nur Überweisungen von koreanischen Inlandskonten. Auslandsüberweisungen werden nicht angenommen – wenn Sie von einem ausländischen Konto zahlen, stellen Sie bitte eine neue Anfrage mit PayPal.',
       deadline: 'Überweisen Sie bis {{date}}',
       afterNote: 'Wir bestätigen Überweisungen innerhalb von 1 Werktag und benachrichtigen Sie in der App.',
       copyHint: 'Halten Sie einen Wert gedrückt, um ihn zu kopieren.',
@@ -350,7 +354,7 @@ const de: Resources = {
   },
 
   requestDetail: {
-    title: 'Anfrage #{{id}}',
+    title: 'Anfragedetails',
     requested: 'Angefragt am {{date}}',
     budgetSuffix: ' · Budget {{amount}}',
     contact: 'Kontakt: {{method}}',
@@ -369,6 +373,19 @@ const de: Resources = {
       'Dies kann nicht rückgängig gemacht werden — Sie müssten eine neue Anfrage stellen.',
     cancelConfirm: 'Ja, stornieren',
     cancelKeep: 'Behalten',
+    rejectedReason: 'Wir konnten diese Anfrage nicht annehmen. Grund: {{reason}}',
+    awaitingConfirmation:
+      'Wir haben Ihren Service abgeschlossen. Bitte bestätigen Sie bis {{date}} oder melden Sie ein Problem. Ohne Antwort wird die Anfrage automatisch abgeschlossen.',
+    confirmCompletion: 'Abschluss bestätigen',
+    confirmCompletionTitle: 'Abschluss bestätigen?',
+    confirmCompletionMessage: 'Die Anfrage wird geschlossen. Sie können uns danach jederzeit kontaktieren.',
+    confirmCompletionYes: 'Ja, bestätigen',
+    confirmCompletionNo: 'Noch nicht',
+    dispute: 'Problem melden',
+    disputePlaceholder: 'Was fehlt oder ist falsch?…',
+    disputeSubmit: 'Senden',
+    disputeCancel: 'Abbrechen',
+    disputed: 'Sie haben am {{date}} ein Problem gemeldet. Wir kümmern uns darum und melden uns.',
   },
 
   notifications: {
@@ -451,8 +468,7 @@ const de: Resources = {
     wrongPassword: 'Das Passwort ist falsch.',
     noPassword: 'Dieses Konto kann nicht in der App gelöscht werden. Bitte kontaktieren Sie den Support.',
     activeOrders:
-      'Sie haben einen bezahlten Service in Bearbeitung. Sie können Ihr Konto löschen, sobald er abgeschlossen oder erstattet ist.',
-    contactSupport: 'Support kontaktieren',
+      'Sie haben einen bezahlten Service in Bearbeitung. Sobald er abgeschlossen oder erstattet ist, können Sie Ihr Konto direkt hier in der App löschen – ohne uns zu kontaktieren.',
     doneTitle: 'Ihr Konto wurde gelöscht',
     doneSubtitle: 'Danke, dass Sie LUNOTE genutzt haben.',
     done: 'OK',
@@ -508,6 +524,7 @@ const de: Resources = {
     faq4q: 'Welche Sprachen unterstützen Sie?',
     faq4a: 'Die App ist in sechs Sprachen verfügbar, und unser Concierge-Team unterstützt Sie auf Englisch und Koreanisch.',
     contactLabel: 'Kontakt',
+    legalLabel: 'Rechtliches',
     contactNote:
       'Keine Antwort gefunden? Schreiben Sie uns eine E-Mail und wir melden uns innerhalb eines Werktags.',
     emailSupport: 'Support kontaktieren',

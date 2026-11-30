@@ -19,7 +19,7 @@ const en = {
   },
   paymentMethods: {
     PAYPAL: 'PayPal (USD)',
-    BANK_TRANSFER: 'Korean bank transfer (KRW)',
+    BANK_TRANSFER: 'Korean bank transfer (KRW, domestic accounts only)',
   },
 
   common: {
@@ -40,9 +40,12 @@ const en = {
     quoted: 'Quote ready',
     paid: 'Paid',
     inProgress: 'In progress',
+    awaitingConfirmation: 'Please confirm',
     completed: 'Completed',
     cancelled: 'Cancelled',
     refunded: 'Refunded',
+    paymentReceived: 'Confirming payment',
+    rejected: 'Cancelled',
   },
 
   categories: {
@@ -328,7 +331,7 @@ const en = {
 
   pay: {
     title: 'Checkout',
-    summary: 'REQUEST #{{id}}',
+    summary: 'QUOTE AMOUNT',
     secure: 'Processed securely by PayPal through PortOne. LUNOTE never sees your card details.',
     payWithPaypal: 'Pay with PayPal or a credit/debit card via PayPal.',
     confirming: 'Confirming your payment…',
@@ -352,6 +355,7 @@ const en = {
       holder: 'Account holder',
       depositorName: 'Sender name',
       depositorNote: 'Enter this exactly as the sender name so we can match your transfer.',
+      domesticOnly: 'Korean domestic transfers only. International wire transfers are not accepted — if you are paying from an overseas account, submit a new request with PayPal.',
       deadline: 'Transfer by {{date}}',
       afterNote: 'We confirm transfers within 1 business day and notify you in the app.',
       copyHint: 'Long-press a value to copy it.',
@@ -359,7 +363,7 @@ const en = {
   },
 
   requestDetail: {
-    title: 'Request #{{id}}',
+    title: 'Request details',
     requested: 'Requested {{date}}',
     budgetSuffix: ' · Budget {{amount}}',
     contact: 'Contact: {{method}}',
@@ -378,6 +382,19 @@ const en = {
       'This cannot be undone — you would need to submit a new request.',
     cancelConfirm: 'Yes, cancel',
     cancelKeep: 'Keep it',
+    rejectedReason: 'We could not take this request. Reason: {{reason}}',
+    awaitingConfirmation:
+      'We have completed your service. Please confirm by {{date}}, or raise an issue if something is missing. Without a response, the request completes automatically.',
+    confirmCompletion: 'Confirm completion',
+    confirmCompletionTitle: 'Confirm completion?',
+    confirmCompletionMessage: 'This closes the request. You can still contact us afterwards.',
+    confirmCompletionYes: 'Yes, confirm',
+    confirmCompletionNo: 'Not yet',
+    dispute: 'Raise an issue',
+    disputePlaceholder: 'Tell us what is missing or wrong…',
+    disputeSubmit: 'Send',
+    disputeCancel: 'Cancel',
+    disputed: 'You raised an issue on {{date}}. We are on it and will contact you.',
   },
 
   notifications: {
@@ -460,8 +477,7 @@ const en = {
     wrongPassword: 'Your password is incorrect.',
     noPassword: 'This account can’t be deleted in the app. Please contact support.',
     activeOrders:
-      'You have a paid service in progress. You can delete your account once it’s completed or refunded.',
-    contactSupport: 'Contact support',
+      'You have a paid service in progress. Once it’s completed or refunded, come back here to delete your account directly in the app — no need to contact us.',
     doneTitle: 'Your account has been deleted',
     doneSubtitle: 'Thank you for using LUNOTE.',
     done: 'OK',
@@ -517,6 +533,7 @@ const en = {
     faq4q: 'What languages do you support?',
     faq4a: 'The app is available in six languages, and our concierge team can assist you in English and Korean.',
     contactLabel: 'Contact',
+    legalLabel: 'Legal',
     contactNote:
       'Can’t find your answer? Email us and we’ll get back to you within one business day.',
     emailSupport: 'Email support',

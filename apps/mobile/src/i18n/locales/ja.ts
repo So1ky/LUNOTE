@@ -11,7 +11,7 @@ const ja: Resources = {
   },
   paymentMethods: {
     PAYPAL: 'PayPal (USD)',
-    BANK_TRANSFER: '韓国の銀行振込 (KRW)',
+    BANK_TRANSFER: '韓国の銀行振込 (KRW・国内口座のみ)',
   },
 
   common: {
@@ -32,9 +32,12 @@ const ja: Resources = {
     quoted: '見積もり完了',
     paid: '支払い済み',
     inProgress: '対応中',
+    awaitingConfirmation: '確認待ち',
     completed: '完了',
     cancelled: 'キャンセル',
     refunded: '返金済み',
+    paymentReceived: 'お支払い確認中',
+    rejected: 'キャンセル',
   },
 
   categories: {
@@ -319,7 +322,7 @@ const ja: Resources = {
 
   pay: {
     title: 'お支払い',
-    summary: '依頼 #{{id}}',
+    summary: 'お見積り金額',
     secure: 'PortOneを通じてPayPalが安全に処理します。LUNOTEはカード情報を参照しません。',
     payWithPaypal: 'PayPal、またはPayPal経由のクレジット/デビットカードでお支払いいただけます。',
     confirming: 'お支払いを確認しています…',
@@ -343,6 +346,7 @@ const ja: Resources = {
       holder: '口座名義',
       depositorName: '振込人名',
       depositorNote: '振込を照合できるよう、振込人名をこの通りに入力してください。',
+      domesticOnly: '韓国国内の銀行振込のみ対応しています。海外送金は受け付けられないため、海外口座からお支払いの場合はPayPalで新しい依頼を登録してください。',
       deadline: '{{date}}までにお振込み',
       afterNote: '振込は1営業日以内に確認し、アプリでお知らせします。',
       copyHint: '長押しでコピーできます。',
@@ -350,7 +354,7 @@ const ja: Resources = {
   },
 
   requestDetail: {
-    title: '依頼 #{{id}}',
+    title: '依頼の詳細',
     requested: '依頼日 {{date}}',
     budgetSuffix: ' · 予算 {{amount}}',
     contact: '連絡方法：{{method}}',
@@ -369,6 +373,19 @@ const ja: Resources = {
       'この操作は取り消せません。改めて依頼を作成する必要があります。',
     cancelConfirm: 'はい、キャンセルします',
     cancelKeep: 'そのままにする',
+    rejectedReason: 'このご依頼はお受けできませんでした。理由: {{reason}}',
+    awaitingConfirmation:
+      'サービスが完了しました。{{date}}までに完了をご確認いただくか、不足があれば申し立ててください。ご返答がない場合は自動的に完了となります。',
+    confirmCompletion: '完了を確認',
+    confirmCompletionTitle: '完了を確認しますか？',
+    confirmCompletionMessage: 'ご依頼が終了します。その後もいつでもお問い合わせいただけます。',
+    confirmCompletionYes: 'はい、確認します',
+    confirmCompletionNo: 'まだです',
+    dispute: '申し立てる',
+    disputePlaceholder: '不足や誤りをお知らせください…',
+    disputeSubmit: '送信',
+    disputeCancel: 'キャンセル',
+    disputed: '{{date}}に申し立てを受け付けました。確認のうえご連絡します。',
   },
 
   notifications: {
@@ -449,8 +466,7 @@ const ja: Resources = {
     wrongPassword: 'パスワードが正しくありません。',
     noPassword: 'このアカウントはアプリから削除できません。サポートにお問い合わせください。',
     activeOrders:
-      'お支払い済みで進行中のサービスがあります。完了または返金後に削除できます。',
-    contactSupport: 'サポートに問い合わせる',
+      'お支払い済みで進行中のサービスがあります。完了または返金後に、この画面からそのまま削除できます。お問い合わせは不要です。',
     doneTitle: 'アカウントを削除しました',
     doneSubtitle: 'LUNOTEをご利用いただきありがとうございました。',
     done: 'OK',
@@ -506,6 +522,7 @@ const ja: Resources = {
     faq4q: '対応している言語は？',
     faq4a: 'アプリは6言語に対応しており、コンシェルジュチームは英語と韓国語でサポートいたします。',
     contactLabel: 'お問い合わせ',
+    legalLabel: '法的情報',
     contactNote:
       '答えが見つかりませんか？メールでお問い合わせください。1営業日以内にご返信します。',
     emailSupport: 'メールで問い合わせる',

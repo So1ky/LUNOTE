@@ -17,7 +17,7 @@
 | 분류 | 선택 | 비고 |
 |---|---|---|
 | 모바일 앱 | React Native (Expo SDK 57) | iOS/Android 동시 출시. Expo Go 불가 — 개발 빌드 사용 |
-| 관리자 웹 | **Vite + React SPA** (`apps/admin-web`) | 내부 운영 도구. SSR 불필요 → 정적 빌드(S3/CloudFront 또는 nginx 컨테이너)로 배포 단순화. 기존 관리자 API(JWT + RolesGuard)만 소비, 백엔드 변경 없음 |
+| 관리자 웹 | **Vite + React SPA** (`apps/admin-web`) | 내부 운영 도구. 정적 빌드를 **Caddy 컨테이너**로 prod 네임스페이스에 띄우고 **Tailscale Ingress**(`admin.tail3e8320.ts.net`)로 tailnet에만 노출(2026-10-12). 기존 관리자 API(JWT + RolesGuard)만 소비, 백엔드 변경 없음 |
 | 백엔드 | **NestJS (TypeScript)** | 프론트와 언어 통일, 1인 운영 속도 최우선 |
 | ORM | **Prisma** | 타입 안전 쿼리 + 마이그레이션 관리 |
 | DB | AWS RDS PostgreSQL, **Single-AZ** + PITR(5분) | 파일은 S3 (presigned URL). 2026-10-04 결정: 출시 후에도 Single-AZ 유지, **누적 실결제 10건 도달 시 Multi-AZ 전환**(속성 하나, 온라인 변경). 유실 위험은 PITR로 동일, 잃는 건 장애 시 자동 페일오버뿐 |
@@ -114,8 +114,23 @@ graph TB
   3. 결제 상태 전이는 DB 트랜잭션 안에서: 이벤트 기록 → PortOne API로 금액/통화 재검증 →
      주문 상태 변경 → 커밋. 금액 불일치 시 상태 변경 없이 알림만 발송.
   4. 처리 실패 시 5xx를 반환해 PortOne 재전송을 유도하고, BullMQ로 자체 재처리 잡도 등록.
-- 주문 상태 머신: `REVIEWING → QUOTED → PAID → IN_PROGRESS → COMPLETED` (+ `CANCELLED`, `REFUNDED`).
-  허용되지 않은 전이는 서비스 레이어에서 거부.
+- 주문 상태 머신: `REVIEWING → QUOTED → [PAYMENT_RECEIVED →] PAID → IN_PROGRESS → AWAITING_CONFIRMATION → COMPLETED`
+  (+ `CANCELLED`, `REJECTED`, `REFUNDED`). 허용되지 않은 전이는 서비스 레이어에서 거부.
+  - **AWAITING_CONFIRMATION (2026-10-21 기획 결정, 약관 제6조)**: 관리자의 "완료"는 고객에게 완료 **통지**다
+    (`PATCH status AWAITING_CONFIRMATION`, `completionNoticedAt`·`confirmationDeadlineAt = 통지 + 5영업일(토·일 제외)` 저장).
+    COMPLETED는 고객 확인(`PATCH /quote-requests/:id/confirm-completion`) 또는
+    기한 경과 자동 완료(BullMQ repeatable 1시간 스캔, 조건부 updateMany + 고객 알림)가 만들고, 관리자는
+    **AWAITING_CONFIRMATION에서만 강제 완료**(`PATCH status COMPLETED`, 비상용·감사 로그)할 수 있다 — 통지 없이 IN_PROGRESS에서 바로는 불가. 고객 이의제기
+    (`PATCH /quote-requests/:id/dispute { reason }`)는 IN_PROGRESS로 복귀 + `disputeReason` + 관리자 알림·메일 — 관리자가 다시 통지하면 새 기한.
+    지연 잡이 아니라 주기 스캔인 이유: Redis(staging 비영속)가 유실돼도 DB가 원천이라 다음 주기에 복구된다.
+    환불 웹훅은 이 상태도 REFUNDED로, 탈퇴는 차단, 사용자 취소 불가.
+  - **PAYMENT_RECEIVED (2026-10-20 기획 결정)**: PayPal 전용 중간 상태. 웹훅+교차검증이 결제 행을 PAID로
+    만들면 문의는 QUOTED→PAYMENT_RECEIVED까지만 가고, **관리자가 관리자 웹에서 확인(`PATCH status PAID`)해야 PAID**가 된다
+    (계좌이체의 "입금 확인"과 같은 수동 단계를 PayPal에도 두기로 한 제품 결정). 사용자 알림 "결제가 확인됐어요"는 이 시점에.
+    이 상태에서는 재결제·사용자 취소 불가, 탈퇴 차단, 환불 웹훅은 REFUNDED로 보낸다. 계좌이체는 입금 확인이 곧 수동 단계라 QUOTED→PAID 직행.
+  - **REJECTED (2026-10-20)**: 관리자 거절. REVIEWING(견적 전)에서만 `POST /admin/quote-requests/:id/reject { reason }`(1~500자 필수).
+    `QuoteRequest.rejectionReason`에 저장하고 사용자 인앱·푸시 알림 본문으로 전달(관리자 자유 입력이라 번역하지 않는다).
+    사용자 취소(CANCELLED)와 구분하기 위해 별도 상태. 종결 상태 — 취소·결제 불가, 탈퇴 차단 아님.
 - **PG 전략 (2026-09-07 확정, 2026-09-23 개정)**: 1차 출시는 **페이팔(PortOne V2, SPB 일반결제)과
   수동 계좌이체(법인계좌)** 두 가지. 페이팔은 심사 없이 즉시 개통되고 무형 서비스 업종 제한이 없기 때문.
   국내 카드(KG이니시스)는 가계약을 진행하지 않고 소멸시킨다(2026-09-23) —
@@ -130,7 +145,8 @@ graph TB
     현금영수증은 소비자 요청 시 홈택스 수동 발급. 입금 확인 자동화(가상계좌)는 국내 PG 재신청 시점에.
     **구현(2026-10-11)**: 결제수단은 문의 때 고객이 선택(`QuoteRequest.paymentMethod`), 견적 통화는 서버가 결정(PAYPAL→USD, BANK_TRANSFER→KRW).
     `POST /payments`는 KRW면 PortOne 없이 계좌 정보(ConfigMap)·입금자명 `LUNOTE<요청번호>`·기한(견적 만료)을 응답.
-    입금 확인은 관리자 웹 → `POST /admin/payments/:id/confirm-transfer`(멱등, 감사 로그) → PayPal 웹훅과 같은 `markPaid()`로 PAID.
+    입금 확인은 관리자 웹 → `POST /admin/payments/:id/confirm-transfer`(멱등, 감사 로그) → PayPal 웹훅과 같은 `markPaid()`로 PAID
+    (2026-10-20부터 `markPaid()`의 문의 전이 목표는 provider별: BANK_TRANSFER→PAID, PAYPAL→PAYMENT_RECEIVED).
     자동 만료 잡 없음(견적 7일이 기한), 만료 후 확인 허용. 환불 REFUNDED 전이 관리자 기능은 후속.
   - 페이팔은 KRW를 받지 못하므로 PayPal 견적은 USD, 계좌이체 견적은 KRW다(통화는 결제수단이 결정).
     `Payment.provider`(PAYPAL / BANK_TRANSFER, 추후 INICIS)는 견적 통화로 라우팅한다 (USD→PAYPAL, KRW→BANK_TRANSFER).
@@ -143,7 +159,10 @@ graph TB
     웹훅·confirm이 동시에 와도 전이는 한 번만 일어난다.
   - 같은 견적에 PAID 결제가 2건 생기는 것은 DB 부분 유니크 인덱스(`payments_one_paid_per_quote`)가 막는다.
   - 취소/환불은 PortOne 콘솔에서 실행하고 `Transaction.Cancelled` 웹훅으로 REFUNDED를 반영한다
-    (관리자 환불 API는 필요가 입증될 때 추가). PAID뿐 아니라 PENDING 결제(금액·통화 불일치,
+    (관리자 환불 API는 필요가 입증될 때 추가). **PayPal 판매자 사이트에서 직접 환불하면 안 된다** —
+    PortOne이 PG 측 취소를 동기화하지 않아 웹훅이 오지 않고 우리 DB는 PAID로 남는다
+    (2026-10-28 실측, PortOne 문서도 "PG사 직접 취소 시 상태 불일치" 경고). 그렇게 어긋난 건은
+    바스천 + psql로 `markRefunded`와 같은 전이를 수동 적용한다. PAID뿐 아니라 PENDING 결제(금액·통화 불일치,
     PAID 웹훅 유실)도 같은 경로로 REFUNDED가 된다 — 불일치 기록(`failReason='MISMATCH: …'`)은
     감사용으로 남기고, "미해결 불일치" = PENDING + MISMATCH.
   - 결제 의도 재사용은 사유 없는 PENDING(`failReason` null)만 — PG에 이미 결제된 불일치 결제의
@@ -465,6 +484,13 @@ prod 승격 = overlays/prod의 SHA 두 줄(base ref + newTag) 변경 PR → 사�
   CloudWatch 데이터소스(exporter Pod 없음, ≈$1/월). Alloy는 Deployment 1개(API 경유 수집이라 노드 로컬 불필요).
 - **관리 UI 접속 (2026-10-06 결정)**: Tailscale Operator + `ingressClassName: tailscale` Ingress(argocd·grafana·jenkins). ArgoCD 서버는 `server.insecure: true`
   (프록시가 TLS 종료, 클러스터 내부 홉). 대안 기각: ALB + Cognito OIDC(관리 UI 공개 노출·2중 로그인), port-forward 재연결 스크립트(노트북만).
+- **관리자 웹 상시 배포 (2026-10-12 결정)**: `apps/admin-web`를 Caddy 컨테이너(비root·8080·읽기 전용 루트)로 prod 네임스페이스에 1대 띄우고
+  Tailscale Ingress `https://admin.tail3e8320.ts.net`로 tailnet에만 노출한다. 프록시 태그는 **`tag:admin-web`**(관리 UI 3개의 `tag:k8s`와 분리) —
+  grants `autogroup:member → tag:admin-web:443`, `autogroup:admin → tag:k8s:443`으로 기획자(초대 member)는 관리자 웹만 닿는다.
+  브라우저는 공개 `api.lunoteapp.com`을 직접 호출(`CORS_ORIGINS`에 ts.net 오리진 1개). 이미지는 사람이 `scripts/admin-web-release.sh`로
+  arm64 빌드·ECR `lunote/admin-web` push 후 `workloads/admin-web/kustomization.yaml`의 `newTag` PR로 배포(ArgoCD `admin-web-prod`, 프로젝트 `prod-api` 재사용).
+  기각: Caddy가 `/api`를 클러스터 내부로 중계(API base NP 수정·클라이언트 IP 유실, 관리자 API가 공개인 사실은 그대로), S3/CloudFront 공개 호스팅(tailnet 뒤에 둘 수 없음),
+  Jenkins 잡(빌드 빈도 낮음 — 월 2회 넘으면 추가). S3 CORS는 안 바꾼다(첨부는 `<a>`·`<img>`로만 열어 CORS 비적용).
 - **코어 노드그룹 AZ 고정 (2026-10-05 결정)**: 코어 노드그룹은 `ap-northeast-2c` 서브넷 하나에만 둔다.
   Jenkins·Prometheus·Loki·Tempo의 PV는 EBS라 한 AZ에 묶이는데, 노드그룹이 2 AZ에 걸쳐 있으면 노드 교체나 wake 때
   노드가 다른 AZ에 떠 Pod가 Pending으로 남는다. 평상시 가용성은 같다. 잃는 것: 2c 장애 시 노드그룹이 2a에
