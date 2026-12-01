@@ -6,7 +6,6 @@ import {
   IsString,
   Matches,
   Max,
-  MaxLength,
   MinLength,
 } from 'class-validator';
 
@@ -35,6 +34,5 @@ export class CreateQuoteDto {
   })
   @IsString()
   @MinLength(5)
-  @MaxLength(2000)
   explanation: string;
 }
