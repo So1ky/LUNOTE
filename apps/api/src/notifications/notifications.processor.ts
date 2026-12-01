@@ -2,6 +2,7 @@ import { Processor, WorkerHost } from '@nestjs/bullmq';
 import { Logger } from '@nestjs/common';
 import { UserRole } from '@prisma/client';
 import { Job } from 'bullmq';
+import { isEmail } from 'class-validator';
 import { PrismaService } from '../prisma/prisma.service';
 import { ExpoPushClient, type ExpoPushMessage } from './expo-push.client';
 import { MailService } from './mail.service';
@@ -10,6 +11,19 @@ import {
   NotificationJob,
   UserPushJob,
 } from './notifications.service';
+import { quoteEmailBody, userNoticeTitle } from './user-notice-copy';
+
+/**
+ * 견적 도착 메일의 수신 주소 — 연락수단이 "email: <주소>"(앱이 저장하는 형식)이고 형식이 유효하면 그 주소,
+ * 아니면 가입 계정 메일 (ARCHITECTURE §11 견적 도착 메일)
+ */
+export const quoteEmailRecipient = (
+  contactMethod: string,
+  accountEmail: string,
+) => {
+  const contact = /^email:\s*(.+)$/i.exec(contactMethod.trim())?.[1].trim();
+  return contact && isEmail(contact) ? contact : accountEmail;
+};
 
 /**
  * 알림 워커 — 외부 부수효과(관리자 이메일, 사용자 기기 푸시)만 담당한다.
@@ -38,7 +52,27 @@ export class NotificationsProcessor extends WorkerHost {
         return this.sendAdminDisputeEmails(job.data);
       case 'USER_PUSH':
         return this.sendUserPush(job.data);
+      case 'USER_QUOTE_EMAIL':
+        return this.sendUserQuoteEmail(job.data);
     }
+  }
+
+  /** 견적 도착 → 문의 소유자에게 메일. 견적 내용은 싣지 않는다 — 인앱 알림과 같은 제목 + 앱 안내 한 줄 */
+  private async sendUserQuoteEmail(data: { requestId: number }) {
+    const request = await this.prisma.quoteRequest.findUnique({
+      where: { id: data.requestId },
+      select: {
+        contactMethod: true,
+        user: { select: { email: true, language: true, deletedAt: true } },
+      },
+    });
+    // 탈퇴한 사용자는 계정 메일이 익명화되고 연락수단이 비워진다 — 보낼 곳이 없다
+    if (!request || request.user.deletedAt) return;
+    await this.mail.send(
+      quoteEmailRecipient(request.contactMethod, request.user.email),
+      `[LUNOTE] ${userNoticeTitle('QUOTE_SENT', request.user.language)}`,
+      quoteEmailBody(request.user.language),
+    );
   }
 
   /** 고객 이의제기 → 모든 관리자에게 이메일. 사유는 발송 시점에 DB에서 읽는다 */

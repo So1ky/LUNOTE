@@ -1,4 +1,4 @@
-import { userNoticeTitle } from './user-notice-copy';
+import { quoteEmailBody, userNoticeTitle } from './user-notice-copy';
 
 describe('userNoticeTitle', () => {
   it('지원 언어면 그 언어의 제목', () => {
@@ -20,6 +20,24 @@ describe('userNoticeTitle', () => {
       expect(userNoticeTitle('WORK_STARTED', lang)).not.toBe('');
       expect(userNoticeTitle('WORK_COMPLETED', lang)).not.toBe('');
       expect(userNoticeTitle('PAYMENT_REFUNDED', lang)).not.toBe('');
+    }
+  });
+});
+
+describe('quoteEmailBody', () => {
+  it('지원 언어면 그 언어, 없거나 미지원이면 영어', () => {
+    expect(quoteEmailBody('ko')).toBe('LUNOTE 앱에서 견적을 확인해 주세요.');
+    expect(quoteEmailBody(null)).toBe(
+      'Open the LUNOTE app to view your quote.',
+    );
+    expect(quoteEmailBody('fr')).toBe(
+      'Open the LUNOTE app to view your quote.',
+    );
+  });
+
+  it('6개 언어 모두 비어 있지 않다', () => {
+    for (const lang of ['ko', 'en', 'ja', 'zh', 'de', 'es']) {
+      expect(quoteEmailBody(lang)).not.toBe('');
     }
   });
 });
