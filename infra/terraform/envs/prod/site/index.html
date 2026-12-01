@@ -113,6 +113,7 @@
     font-weight: 800;
     line-height: 1.15;
     letter-spacing: -0.02em;
+    text-wrap: balance;
   }
   /* Korea 아래 손그림 느낌 밑줄 */
   h1 .mark {
@@ -131,6 +132,7 @@
     margin: 1.1rem auto 0;
     color: var(--muted);
     font-size: clamp(1.05rem, 2.6vw, 1.45rem);
+    text-wrap: balance;
   }
   .btn-download {
     display: flex;
@@ -180,8 +182,8 @@
     color: var(--muted);
     font-size: 1.05rem;
     margin-bottom: 2rem;
+    text-wrap: pretty;
   }
-  .narrow { max-width: 40rem; margin-left: auto; margin-right: auto; }
 
   /* 서비스 카드 */
   .helps-title {
@@ -204,16 +206,16 @@
     list-style: none;
     display: grid;
     grid-template-columns: repeat(2, 1fr);
-    gap: 1rem;
+    gap: 0.75rem;
   }
   @media (min-width: 40rem) {
-    .cards { grid-template-columns: repeat(3, 1fr); }
+    .cards { grid-template-columns: repeat(3, 1fr); gap: 1rem; }
   }
   .cards li {
     display: flex;
     flex-direction: column;
     align-items: center;
-    padding: 1.1rem 0.9rem 1.3rem;
+    padding: 1.1rem clamp(0.4rem, 2.5vw, 1rem) 1.3rem;
     border-radius: 1.25rem;
     background: var(--card);
     text-align: center;
@@ -228,8 +230,9 @@
     max-width: 17rem;
     margin-top: 0.25rem;
     color: var(--muted);
-    font-size: clamp(0.92rem, 2vw, 1.1rem);
+    font-size: clamp(0.88rem, 2vw, 1.1rem);
     line-height: 1.45;
+    text-wrap: balance;
   }
 
   /* 이용 순서 */
@@ -258,20 +261,35 @@
     font-weight: 700;
     margin-bottom: 0.35rem;
   }
-  .steps p { color: var(--muted); font-size: 1rem; }
+  .steps p { color: var(--muted); font-size: 1rem; text-wrap: pretty; }
+  @media (min-width: 48rem) {
+    .steps {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 2rem;
+    }
+    .steps li {
+      grid-template-columns: 1fr;
+      align-content: start;
+      row-gap: 0.9rem;
+      padding: 0.5rem 0 0;
+    }
+    .steps li + li { border-top: none; }
+  }
 
   /* 사업자 정보 */
   .company-rows { width: 100%; }
   .company-rows > div {
     display: grid;
-    grid-template-columns: 11rem 1fr;
+    grid-template-columns: 17rem 1fr;
     column-gap: 1.5rem;
     padding: 0.9rem 0;
     border-top: 1px solid var(--line);
   }
   .company-rows > div:first-child { border-top: none; }
   .company-rows dt { color: var(--muted); font-size: 0.95rem; }
-  .company-rows dd { font-size: 1rem; }
+  .company-rows dd { font-size: 1rem; text-wrap: pretty; }
+  .nb { white-space: nowrap; }
   .company-rows dd .ko {
     display: block;
     color: var(--muted);
@@ -308,6 +326,7 @@
     color: var(--muted);
     font-size: 0.85rem;
     text-align: center;
+    text-wrap: balance;
   }
   .legal-links {
     display: flex;
@@ -386,7 +405,7 @@
   </ul>
 </section>
 
-<section id="how" class="narrow" aria-labelledby="how-title">
+<section id="how" aria-labelledby="how-title">
   <h2 id="how-title">How it works</h2>
   <ol class="steps">
     <li>
@@ -410,7 +429,7 @@
   </ol>
 </section>
 
-<section id="company" class="narrow" aria-labelledby="company-title">
+<section id="company" aria-labelledby="company-title">
   <h2 id="company-title">Company</h2>
   <p class="section-lede">LUNOTE is operated by Lunote Inc., a company registered in the Republic of Korea.</p>
   <dl class="company-rows">
@@ -432,7 +451,7 @@
     </div>
     <div>
       <dt>Address</dt>
-      <dd>801-ho R29, Pungsan Plaza, 17 Jukjeon-ro, Giheung-gu, Yongin-si, Gyeonggi-do, Republic of Korea
+      <dd><span class="nb">801-ho</span> R29, Pungsan Plaza, 17 <span class="nb">Jukjeon-ro</span>, <span class="nb">Giheung-gu</span>, <span class="nb">Yongin-si</span>, <span class="nb">Gyeonggi-do</span>, Republic of Korea
         <span class="ko" lang="ko">경기도 용인시 기흥구 죽전로 17, 801호내 알29(보정동, 풍산프라자)</span></dd>
     </div>
     <div>
@@ -442,7 +461,7 @@
   </dl>
 </section>
 
-<section id="contact" class="narrow" aria-labelledby="contact-title">
+<section id="contact" aria-labelledby="contact-title">
   <h2 id="contact-title">Contact</h2>
   <p class="contact-note">Questions or partnership inquiries</p>
   <a class="email" data-u="contact" data-d="lunoteapp.com">contact [at] lunoteapp [dot] com</a>
