@@ -18,109 +18,221 @@
 <meta name="twitter:card" content="summary_large_image">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;700;800&display=swap" rel="stylesheet">
 <style>
   :root {
-    --night: #131c2e;
-    --moon: #ede6d6;
-    --mist: #97a3bc;
-    --line: #2a3852;
+    --bg: #ffffff;
+    --ink: #020f34;
+    --navy: #032244;
+    --muted: #5b6577;
+    --line: #e3e6ec;
+    --card: #f4f4f6;
+    --accent: #fcc20b;
   }
   * { margin: 0; padding: 0; box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
   body {
-    background: var(--night);
-    color: var(--moon);
-    font-family: "Fraunces", Georgia, "Times New Roman", serif;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    padding: 0 1.5rem;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+    line-height: 1.6;
   }
-  .hero {
-    min-height: 100svh;
-    max-width: 34rem;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    text-align: center;
-    padding: 3rem 0;
+  .wrap {
+    width: 100%;
+    max-width: 60rem;
+    margin: 0 auto;
+    padding: 0 1.25rem;
   }
-  .crescent {
-    width: 44px;
-    height: 44px;
-    margin-bottom: 2.25rem;
+  svg { display: block; }
+
+  /* 상단 바 */
+  .topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 1.1rem 0;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    font-size: 1.5rem;
+    font-weight: 700;
+    letter-spacing: 0.01em;
+    text-decoration: none;
+  }
+  .brand-mark {
+    display: grid;
+    place-items: center;
+    width: 2.6rem;
+    height: 2.6rem;
+    border-radius: 0.6rem;
+    background: var(--navy);
+    color: #fff;
+    font-size: 1.3rem;
+  }
+  .menu { position: relative; }
+  .menu summary {
+    list-style: none;
+    cursor: pointer;
+    padding: 0.5rem;
+    border-radius: 0.5rem;
+  }
+  .menu summary::-webkit-details-marker { display: none; }
+  .menu nav {
+    position: absolute;
+    right: 0;
+    top: calc(100% + 0.4rem);
+    z-index: 10;
+    min-width: 12rem;
+    padding: 0.5rem;
+    background: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: 0.9rem;
+    box-shadow: 0 12px 32px rgba(2, 15, 52, 0.12);
+  }
+  .menu nav a {
+    display: block;
+    padding: 0.7rem 0.9rem;
+    border-radius: 0.6rem;
+    font-weight: 500;
+    text-decoration: none;
+  }
+  .menu nav a:hover { background: var(--card); }
+
+  /* 히어로 */
+  .hero { text-align: center; padding-bottom: 2.25rem; }
+  .hero-photo {
+    width: 100%;
+    height: auto;
+    border-radius: clamp(0.9rem, 2.4vw, 1.4rem);
   }
   h1 {
-    font-size: clamp(2.6rem, 8vw, 3.6rem);
-    font-weight: 600;
-    letter-spacing: 0.14em;
-    margin-bottom: 1.25rem;
+    margin-top: 1.4rem;
+    font-size: clamp(2.3rem, 9vw, 4.2rem);
+    font-weight: 800;
+    line-height: 1.15;
+    letter-spacing: -0.02em;
   }
-  .tagline {
-    font-size: 1.3rem;
-    line-height: 1.5;
-    margin-bottom: 2.5rem;
+  /* Korea 아래 손그림 느낌 밑줄 */
+  h1 .mark {
+    padding-bottom: 0.12em;
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 14' preserveAspectRatio='none'%3E%3Cpath d='M4 9C50 3 150 3 196 8' fill='none' stroke='%23fcc20b' stroke-width='5' stroke-linecap='round'/%3E%3C/svg%3E") no-repeat left bottom / 100% 0.22em;
   }
-  .desc {
-    color: var(--mist);
-    font-size: 1.05rem;
-    line-height: 1.75;
-    margin-bottom: 1.1rem;
+  .hero-sub {
+    margin-top: 0.5rem;
+    font-size: clamp(1.6rem, 6vw, 3rem);
+    font-weight: 800;
+    line-height: 1.2;
+    letter-spacing: -0.02em;
   }
-  .desc:lang(ko) { word-break: keep-all; }
+  .hero-desc {
+    max-width: 46rem;
+    margin: 1.1rem auto 0;
+    color: var(--muted);
+    font-size: clamp(1.05rem, 2.6vw, 1.45rem);
+  }
+  .btn-download {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 1rem;
+    margin-top: 1.75rem;
+    padding: 1.1rem 1.5rem;
+    border-radius: 1.1rem;
+    background: var(--navy);
+    color: #fff;
+    font-size: clamp(1.15rem, 3vw, 1.6rem);
+    font-weight: 700;
+    text-decoration: none;
+    transition: background-color 0.2s;
+  }
+  .btn-download:hover { background: #0a3466; }
   .store-links {
     display: flex;
     flex-wrap: wrap;
     justify-content: center;
-    gap: 0.75rem;
-    margin-top: 1.4rem;
+    align-items: center;
+    gap: 0.9rem;
+    margin-top: 1.1rem;
+    scroll-margin-top: 6rem;
   }
-  .store-links a {
-    border: 1px solid var(--moon);
-    border-radius: 999px;
-    padding: 0.7rem 1.4rem;
-    font-size: 1rem;
-    text-decoration: none;
-    transition: background-color 0.2s, color 0.2s;
+  /* 공식 스토어 배지: 두 배지를 같은 높이로 맞춘다 */
+  .store-links img {
+    display: block;
+    width: auto;
+    height: clamp(2.6rem, 12vw, 3.6rem);
   }
-  .store-links a:hover {
-    background: var(--moon);
-    color: var(--night);
-  }
+
+  /* 섹션 공통 */
   section {
-    width: 100%;
-    max-width: 40rem;
     border-top: 1px solid var(--line);
-    padding: 3.5rem 0;
-    text-align: left;
+    padding: 2.5rem 0;
+    scroll-margin-top: 1rem;
   }
   h2 {
     font-size: 1.7rem;
-    font-weight: 600;
+    font-weight: 800;
+    letter-spacing: -0.01em;
     margin-bottom: 0.75rem;
   }
   .section-lede {
-    color: var(--mist);
+    color: var(--muted);
     font-size: 1.05rem;
-    line-height: 1.75;
     margin-bottom: 2rem;
   }
-  .service {
-    border-top: 1px solid var(--line);
-    padding: 1.4rem 0;
+  .narrow { max-width: 40rem; margin-left: auto; margin-right: auto; }
+
+  /* 서비스 카드 */
+  .helps-title {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: clamp(0.8rem, 4vw, 2.5rem);
+    margin-bottom: 1.75rem;
+    font-size: clamp(1.35rem, 4.4vw, 2.1rem);
+    text-align: center;
   }
-  .service:first-of-type { border-top: none; padding-top: 0.5rem; }
-  .service h3 {
-    font-size: 1.15rem;
-    font-weight: 600;
-    margin-bottom: 0.35rem;
+  .helps-title::before, .helps-title::after {
+    content: "";
+    flex: 0 0 clamp(1.5rem, 6vw, 3.75rem);
+    height: 4px;
+    border-radius: 2px;
+    background: var(--accent);
   }
-  .service p {
-    color: var(--mist);
-    font-size: 1rem;
-    line-height: 1.7;
+  .cards {
+    list-style: none;
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 1rem;
   }
+  @media (min-width: 40rem) {
+    .cards { grid-template-columns: repeat(3, 1fr); }
+  }
+  .cards li {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 1.1rem 0.9rem 1.3rem;
+    border-radius: 1.25rem;
+    background: var(--card);
+    text-align: center;
+  }
+  .cards svg { width: 3.4rem; height: 3.4rem; }
+  .cards h3 {
+    margin-top: 0.35rem;
+    font-size: clamp(1.1rem, 2.8vw, 1.5rem);
+    font-weight: 700;
+  }
+  .cards p {
+    max-width: 17rem;
+    margin-top: 0.25rem;
+    color: var(--muted);
+    font-size: clamp(0.92rem, 2vw, 1.1rem);
+    line-height: 1.45;
+  }
+
+  /* 이용 순서 */
   .steps { list-style: none; counter-reset: step; }
   .steps li {
     counter-increment: step;
@@ -132,20 +244,23 @@
   .steps li + li { border-top: 1px solid var(--line); }
   .steps li::before {
     content: counter(step);
-    font-size: 1.5rem;
-    color: var(--mist);
-    line-height: 1.2;
+    display: grid;
+    place-items: center;
+    width: 2.2rem;
+    height: 2.2rem;
+    border-radius: 50%;
+    background: var(--navy);
+    color: #fff;
+    font-weight: 700;
   }
   .steps h3 {
     font-size: 1.15rem;
-    font-weight: 600;
+    font-weight: 700;
     margin-bottom: 0.35rem;
   }
-  .steps p {
-    color: var(--mist);
-    font-size: 1rem;
-    line-height: 1.7;
-  }
+  .steps p { color: var(--muted); font-size: 1rem; }
+
+  /* 사업자 정보 */
   .company-rows { width: 100%; }
   .company-rows > div {
     display: grid;
@@ -155,18 +270,11 @@
     border-top: 1px solid var(--line);
   }
   .company-rows > div:first-child { border-top: none; }
-  .company-rows dt {
-    color: var(--mist);
-    font-size: 0.95rem;
-    line-height: 1.7;
-  }
-  .company-rows dd {
-    font-size: 1rem;
-    line-height: 1.7;
-  }
+  .company-rows dt { color: var(--muted); font-size: 0.95rem; }
+  .company-rows dd { font-size: 1rem; }
   .company-rows dd .ko {
     display: block;
-    color: var(--mist);
+    color: var(--muted);
     font-size: 0.9rem;
     word-break: keep-all;
   }
@@ -177,31 +285,28 @@
     }
   }
   .contact-note {
-    color: var(--mist);
+    color: var(--muted);
     font-size: 0.95rem;
     margin-bottom: 0.6rem;
   }
   a {
-    color: var(--moon);
+    color: var(--ink);
     text-decoration: underline;
     text-underline-offset: 0.25em;
     text-decoration-color: var(--line);
     transition: text-decoration-color 0.2s;
   }
-  a:hover { text-decoration-color: var(--moon); }
-  a:focus-visible {
-    outline: 2px solid var(--moon);
+  a:hover { text-decoration-color: var(--ink); }
+  a:focus-visible, summary:focus-visible {
+    outline: 2px solid var(--navy);
     outline-offset: 4px;
-    border-radius: 2px;
+    border-radius: 4px;
   }
   footer {
-    width: 100%;
-    max-width: 40rem;
     border-top: 1px solid var(--line);
     padding: 2rem 0 3rem;
-    color: var(--mist);
+    color: var(--muted);
     font-size: 0.85rem;
-    line-height: 1.7;
     text-align: center;
   }
   .legal-links {
@@ -211,61 +316,77 @@
     gap: 0.5rem 1.25rem;
     margin-bottom: 1rem;
   }
-  @media (prefers-reduced-motion: no-preference) {
-    .hero { animation: rise 0.9s ease-out; }
-    @keyframes rise {
-      from { opacity: 0; transform: translateY(10px); }
-      to { opacity: 1; transform: none; }
-    }
-  }
 </style>
 </head>
 <body>
+<div class="wrap">
+<div class="topbar">
+  <a class="brand" href="/"><span class="brand-mark" aria-hidden="true">L</span>LUNOTE</a>
+  <details class="menu">
+    <summary aria-label="Menu">
+      <svg width="32" height="32" viewBox="0 0 32 32" fill="none" stroke="#032244" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M5 9h22M5 16h22M5 23h22"/></svg>
+    </summary>
+    <nav>
+      <a href="#services">Services</a>
+      <a href="#how">How it works</a>
+      <a href="#company">Company</a>
+      <a href="#contact">Contact</a>
+    </nav>
+  </details>
+</div>
+
 <header class="hero">
-  <svg class="crescent" viewBox="0 0 44 44" role="img" aria-label="Crescent moon">
-    <path d="M33 6a19 19 0 1 0 5 31A22 22 0 0 1 33 6z" fill="#ede6d6"/>
-  </svg>
-  <h1>LUNOTE</h1>
-  <p class="tagline">A concierge for life in Korea.</p>
-  <p class="desc">LUNOTE helps foreigners moving to or living in Korea handle the hard parts — housing, phone plans, banking, healthcare and more — through a simple request-and-quote service with vetted local partners.</p>
-  <p class="desc" lang="ko">한국에 거주 중이거나 입국을 앞둔 외국인을 위한 컨시어지 서비스입니다.</p>
-  <p class="desc">The LUNOTE app is available on iOS and Android.</p>
-  <p class="store-links">
-    <a href="https://apps.apple.com/app/id6821768153">Download on the App Store</a>
-    <a href="https://play.google.com/store/apps/details?id=com.lunoteapp">Get it on Google Play</a>
+  <img class="hero-photo" src="/hero.jpg" width="1952" height="1000" alt="Seoul skyline along the Han River on a clear day">
+  <h1>Moving to <span class="mark">Korea</span>?</h1>
+  <p class="hero-sub">We’ll Make It Easier.</p>
+  <p class="hero-desc">Your personal concierge for housing, visas, healthcare, banking and everyday life in Korea.</p>
+  <a class="btn-download" id="download" href="#stores">
+    <svg width="34" height="34" viewBox="0 0 32 32" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 5v15M9.5 14l6.5 6.5 6.5-6.5M6 23v2.5a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V23"/></svg>
+    Download LUNOTE
+  </a>
+  <p class="store-links" id="stores">
+    <a href="https://apps.apple.com/app/id6821768153"><img src="/badge-app-store.svg" width="120" height="40" alt="Download on the App Store"></a>
+    <a href="https://play.google.com/store/apps/details?id=com.lunoteapp"><img src="/badge-google-play.png" width="564" height="168" alt="Get it on Google Play"></a>
   </p>
 </header>
 
-<section aria-labelledby="services-title">
-  <h2 id="services-title">What we help with</h2>
-  <p class="section-lede">Settling into Korea means paperwork, phone calls, and appointments — most of them in Korean. Send LUNOTE a request in your own language and we take it from there.</p>
-  <div class="service">
-    <h3>Housing</h3>
-    <p>Finding a place, understanding jeonse and wolse contracts, and getting through move-in day without surprises.</p>
-  </div>
-  <div class="service">
-    <h3>Visa &amp; immigration</h3>
-    <p>Preparing documents, booking immigration office appointments, and keeping track of what's due when.</p>
-  </div>
-  <div class="service">
-    <h3>Hospital</h3>
-    <p>Booking appointments at clinics and hospitals, and helping with communication and insurance paperwork.</p>
-  </div>
-  <div class="service">
-    <h3>Bank</h3>
-    <p>Opening a Korean bank account and getting cards and transfers working.</p>
-  </div>
-  <div class="service">
-    <h3>Telecom</h3>
-    <p>Choosing a phone plan, activating a SIM, and setting up home internet.</p>
-  </div>
-  <div class="service">
-    <h3>Anything else</h3>
-    <p>Can't find the right category? Tell us what you're trying to solve. We research the issue, talk to Korean service providers on your behalf, or connect you with the right professional.</p>
-  </div>
+<section id="services" aria-labelledby="services-title">
+  <h2 class="helps-title" id="services-title">How LUNOTE Helps You</h2>
+  <ul class="cards">
+    <li>
+      <svg viewBox="0 0 48 48" fill="none" stroke="#032244" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 22L24 8l17 14"/><path d="M11 19.5V40h26V19.5"/><path d="M20.5 26h7v7h-7zM24 26v7M20.5 29.5h7" stroke="#fcc20b" stroke-width="2.2"/></svg>
+      <h3>Housing</h3>
+      <p>Find a home and understand the contract</p>
+    </li>
+    <li>
+      <svg viewBox="0 0 48 48" fill="none" stroke="#032244" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="11" y="6" width="26" height="36" rx="3.5"/><circle cx="24" cy="20" r="7" stroke-width="2.2"/><path d="M17 20h14M24 13c-3 2-3 12 0 14M24 13c3 2 3 12 0 14" stroke-width="1.8"/><path d="M18 34h12"/></svg>
+      <h3>Visa</h3>
+      <p>Guidance on visa types and application process</p>
+    </li>
+    <li>
+      <svg viewBox="0 0 48 48" fill="none" stroke="#032244" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M24 40S7 30 7 18.5A8.5 8.5 0 0 1 24 14a8.5 8.5 0 0 1 17 4.5C41 30 24 40 24 40z"/><path d="M9 24h9l3-5 5 10 3-5h10" stroke="#fcc20b" stroke-width="2.4"/></svg>
+      <h3>Healthcare</h3>
+      <p>Find hospitals, make appointments, and understand the system</p>
+    </li>
+    <li>
+      <svg viewBox="0 0 48 48" fill="none" stroke="#032244" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 17L24 7l18 10z"/><path d="M12 22v13M36 22v13"/><path d="M20 22v13M28 22v13" stroke="#fcc20b"/><path d="M8 40h32"/></svg>
+      <h3>Banking</h3>
+      <p>Open a bank account and set up essential services</p>
+    </li>
+    <li>
+      <svg viewBox="0 0 48 48" fill="none" stroke="#032244" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="10" y="5" width="20" height="38" rx="4"/><path d="M17 37h6"/><path d="M35 19c2 3 2 7 0 10M40 15c4 6 4 12 0 18" stroke="#fcc20b"/></svg>
+      <h3>Mobile</h3>
+      <p>Get a SIM card, mobile plan, and internet setup</p>
+    </li>
+    <li>
+      <svg viewBox="0 0 48 48" fill="none" stroke="#032244" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 11l3 3 5-6M8 23l3 3 5-6M8 35l3 3 5-6" stroke="#fcc20b"/><path d="M23 12h17M23 24h17M23 36h17"/></svg>
+      <h3>Daily Life</h3>
+      <p>Practical support for living in Korea</p>
+    </li>
+  </ul>
 </section>
 
-<section aria-labelledby="how-title">
+<section id="how" class="narrow" aria-labelledby="how-title">
   <h2 id="how-title">How it works</h2>
   <ol class="steps">
     <li>
@@ -289,7 +410,7 @@
   </ol>
 </section>
 
-<section aria-labelledby="company-title">
+<section id="company" class="narrow" aria-labelledby="company-title">
   <h2 id="company-title">Company</h2>
   <p class="section-lede">LUNOTE is operated by Lunote Inc., a company registered in the Republic of Korea.</p>
   <dl class="company-rows">
@@ -321,7 +442,7 @@
   </dl>
 </section>
 
-<section aria-labelledby="contact-title">
+<section id="contact" class="narrow" aria-labelledby="contact-title">
   <h2 id="contact-title">Contact</h2>
   <p class="contact-note">Questions or partnership inquiries</p>
   <a class="email" data-u="contact" data-d="lunoteapp.com">contact [at] lunoteapp [dot] com</a>
@@ -357,12 +478,24 @@
   <p>Mail-order business registration no. 2026-용인수지-3349</p>
   <p>© 2026 Lunote Inc. All rights reserved.</p>
 </footer>
+</div>
 <!-- 주소 수집 봇 대응: 소스에 메일 주소를 평문으로 두지 않고 여기서 조립한다 (스크립트 미실행 시 위 대체 표기가 보인다) -->
 <script>
   document.querySelectorAll('a.email').forEach(function (a) {
     var addr = a.dataset.u + '@' + a.dataset.d;
     a.href = 'mailto:' + addr;
     a.textContent = addr;
+  });
+  // Download 버튼: 기기에 맞는 스토어로 보낸다. 그 외(PC 등)는 기본 href(#stores)로 스토어 버튼 위치로 이동
+  var ua = navigator.userAgent;
+  var store = /android/i.test(ua) ? 'a[href*="play.google.com"]'
+    : (/iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) ? 'a[href*="apps.apple.com"]'
+    : null;
+  if (store) document.getElementById('download').href = document.querySelector(store).href;
+  // 메뉴 항목을 누르면 메뉴를 닫는다
+  var menu = document.querySelector('.menu');
+  menu.querySelectorAll('a').forEach(function (a) {
+    a.addEventListener('click', function () { menu.open = false; });
   });
 </script>
 </body>

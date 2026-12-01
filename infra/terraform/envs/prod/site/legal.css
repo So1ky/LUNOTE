@@ -1,16 +1,16 @@
 /* 법적 문서 페이지(privacy·terms·refund·delete-account) 공용 스타일.
-   index.html의 토큰(night/moon/mist/line, Fraunces)을 그대로 쓴다. */
+   index.html의 토큰(bg/ink/muted/line, Plus Jakarta Sans)을 그대로 쓴다. */
 :root {
-  --night: #131c2e;
-  --moon: #ede6d6;
-  --mist: #97a3bc;
-  --line: #2a3852;
+  --bg: #ffffff;
+  --ink: #020f34;
+  --muted: #5b6577;
+  --line: #e3e6ec;
 }
 * { margin: 0; padding: 0; box-sizing: border-box; }
 body {
-  background: var(--night);
-  color: var(--moon);
-  font-family: "Fraunces", Georgia, "Times New Roman", serif;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
   line-height: 1.7;
   padding: 0 1.5rem;
 }
@@ -26,12 +26,12 @@ main {
   gap: 1rem;
   margin-bottom: 2.5rem;
   font-size: 0.95rem;
-  color: var(--mist);
+  color: var(--muted);
 }
 .top .brand {
   letter-spacing: 0.14em;
   font-weight: 600;
-  color: var(--moon);
+  color: var(--ink);
   text-decoration: none;
 }
 h1 {
@@ -41,7 +41,7 @@ h1 {
   margin-bottom: 0.5rem;
 }
 .meta {
-  color: var(--mist);
+  color: var(--muted);
   font-size: 0.95rem;
   margin-bottom: 2rem;
 }
@@ -54,7 +54,7 @@ h1 {
 .notice {
   border: 1px solid var(--line);
   padding: 1rem 1.2rem;
-  color: var(--mist);
+  color: var(--muted);
   font-size: 0.95rem;
   margin-bottom: 2.5rem;
 }
@@ -87,7 +87,7 @@ th, td {
   padding: 0.6rem 0.6rem 0.6rem 0;
   border-top: 1px solid var(--line);
 }
-th { color: var(--mist); font-weight: 400; }
+th { color: var(--muted); font-weight: 400; }
 tr:first-child th, tr:first-child td { border-top: none; }
 .ko { word-break: keep-all; }
 section[lang="ko"] h2:first-of-type { margin-top: 0; }
@@ -97,15 +97,15 @@ section[lang="ko"] h2:first-of-type { margin-top: 0; }
   border-top: 2px solid var(--line);
 }
 a {
-  color: var(--moon);
+  color: var(--ink);
   text-decoration: underline;
   text-underline-offset: 0.25em;
   text-decoration-color: var(--line);
   transition: text-decoration-color 0.2s;
 }
-a:hover { text-decoration-color: var(--moon); }
+a:hover { text-decoration-color: var(--ink); }
 a:focus-visible {
-  outline: 2px solid var(--moon);
+  outline: 2px solid var(--ink);
   outline-offset: 4px;
   border-radius: 2px;
 }
@@ -114,7 +114,7 @@ footer {
   margin: 0 auto;
   border-top: 1px solid var(--line);
   padding: 2rem 0 3rem;
-  color: var(--mist);
+  color: var(--muted);
   font-size: 0.85rem;
   text-align: center;
 }
