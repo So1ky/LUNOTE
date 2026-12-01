@@ -380,6 +380,15 @@ prod 승격 = overlays/prod의 SHA 두 줄(base ref + newTag) 변경 PR → 사�
 - 자격증명: iOS APNs 키·Android FCM V1은 EAS credentials. `EXPO_PUSH_ACCESS_TOKEN`(선택, 시크릿)은 Enhanced push security용.
 - 범위 밖: 유형별 on/off, 뱃지, 영수증 폴링, 관리자 푸시.
 
+### 견적 도착 메일 (2026-12-01 결정)
+
+- 사용자 알림 중 **`QUOTE_SENT`만** 메일로도 보낸다. 제목·본문은 **영어 고정**(`[LUNOTE] Your quote is ready`) — 인앱·푸시와 달리 프로필 언어를 따르지 않는다(기획 결정). 앱을 안 열거나 푸시를 끈 사용자가 견적을 놓치지 않게 하기 위함 — 기획 요청.
+- **수신 주소**: 문의의 연락수단이 `email: <주소>`이고 형식이 유효하면 그 주소, 아니면 가입 계정 메일. 연락수단 주소는 검증되지 않은 자유 입력이라
+  **본문에 견적 금액·설명·문의 내용을 넣지 않는다**(앱에서 확인하라는 한 줄만).
+- `USER_QUOTE_EMAIL` 잡은 커밋 후 등록(fire-and-forget, 재시도 3회 후 최종 실패 허용). payload는 `requestId`뿐 — 주소는 발송 시 조회한다(계정 삭제 절의 잡 payload 규칙).
+  탈퇴한 사용자에게는 보내지 않는다.
+- 범위 밖: 다른 알림 유형의 메일, 메일 다국어, 수신 거부 설정, HTML 메일.
+
 ### 소셜 로그인 (2026-10-09 결정)
 
 - **방식**: 네이티브 SDK가 받은 ID 토큰을 `POST /auth/google`·`/auth/apple`로 보내고 서버가 jose로 JWKS 서명·iss·aud·exp 검증.
