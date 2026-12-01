@@ -236,7 +236,7 @@ export class AdminQuoteRequestsService {
       requestId,
       ...notice,
     });
-    // 메일도 커밋 뒤에 — 주소·언어는 워커가 발송 시 조회한다 (ARCHITECTURE §11 견적 도착 메일)
+    // 메일도 커밋 뒤에 — 주소는 워커가 발송 시 조회한다 (ARCHITECTURE §11 견적 도착 메일)
     this.notifications.enqueueUserQuoteEmail({
       type: 'USER_QUOTE_EMAIL',
       requestId,

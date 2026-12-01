@@ -11,7 +11,10 @@ import {
   NotificationJob,
   UserPushJob,
 } from './notifications.service';
-import { quoteEmailBody, userNoticeTitle } from './user-notice-copy';
+
+// 견적 도착 메일은 영어 고정 (기획 결정 2026-12-01) — 견적 내용은 싣지 않고 앱으로 안내만 한다
+const QUOTE_EMAIL_SUBJECT = '[LUNOTE] Your quote is ready';
+const QUOTE_EMAIL_BODY = 'Open the LUNOTE app to view your quote.';
 
 /**
  * 견적 도착 메일의 수신 주소 — 연락수단이 "email: <주소>"(앱이 저장하는 형식)이고 형식이 유효하면 그 주소,
@@ -57,21 +60,21 @@ export class NotificationsProcessor extends WorkerHost {
     }
   }
 
-  /** 견적 도착 → 문의 소유자에게 메일. 견적 내용은 싣지 않는다 — 인앱 알림과 같은 제목 + 앱 안내 한 줄 */
+  /** 견적 도착 → 문의 소유자에게 메일. 견적 내용은 싣지 않는다 — 영어 고정 제목 + 앱 안내 한 줄 */
   private async sendUserQuoteEmail(data: { requestId: number }) {
     const request = await this.prisma.quoteRequest.findUnique({
       where: { id: data.requestId },
       select: {
         contactMethod: true,
-        user: { select: { email: true, language: true, deletedAt: true } },
+        user: { select: { email: true, deletedAt: true } },
       },
     });
     // 탈퇴한 사용자는 계정 메일이 익명화되고 연락수단이 비워진다 — 보낼 곳이 없다
     if (!request || request.user.deletedAt) return;
     await this.mail.send(
       quoteEmailRecipient(request.contactMethod, request.user.email),
-      `[LUNOTE] ${userNoticeTitle('QUOTE_SENT', request.user.language)}`,
-      quoteEmailBody(request.user.language),
+      QUOTE_EMAIL_SUBJECT,
+      QUOTE_EMAIL_BODY,
     );
   }
 

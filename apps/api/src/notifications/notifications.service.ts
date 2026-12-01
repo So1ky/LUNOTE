@@ -46,7 +46,7 @@ export type UserPushJob = {
   requestId?: number;
 };
 
-/** 견적 도착 → 사용자 메일 (커밋 후 등록). 주소·언어는 잡에 싣지 않고 발송 시 조회 — 완료 잡이 Redis에 남기 때문 */
+/** 견적 도착 → 사용자 메일 (커밋 후 등록). 주소는 잡에 싣지 않고 발송 시 조회 — 완료 잡이 Redis에 남기 때문 */
 export type UserQuoteEmailJob = {
   type: 'USER_QUOTE_EMAIL';
   requestId: number;

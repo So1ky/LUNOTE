@@ -145,11 +145,11 @@ describe('Notifications (e2e)', () => {
     return data.messages.filter(
       (m) =>
         (m.To ?? []).some((t) => t.Address === address) &&
-        /견적이 도착했어요|Your quote is ready/.test(m.Subject),
+        m.Subject === '[LUNOTE] Your quote is ready',
     );
   };
 
-  it('견적 발송 → 사용자 인앱 알림 + 연락수단 메일로 견적 도착 메일, 문구는 프로필 언어로', async () => {
+  it('견적 발송 → 사용자 인앱 알림(프로필 언어) + 연락수단 메일로 견적 도착 메일(영어 고정)', async () => {
     // 수신자가 한국어를 쓰면 알림 제목도 한국어 (푸시는 이 문구의 복사본)
     await request(app.getHttpServer())
       .patch('/users/me')
@@ -192,9 +192,11 @@ describe('Notifications (e2e)', () => {
       return hits.length > 0 ? hits : null;
     });
     expect(mails).toHaveLength(1);
-    expect(mails![0].Subject).toBe('[LUNOTE] 견적이 도착했어요');
+    // 메일은 프로필 언어(ko)와 무관하게 영어 고정
     // 견적 내용(설명·금액)은 메일에 싣지 않는다 — 주소가 검증되지 않은 자유 입력이다
-    expect(mails![0].Snippet).toContain('LUNOTE 앱에서 견적을 확인해 주세요.');
+    expect(mails![0].Snippet).toContain(
+      'Open the LUNOTE app to view your quote.',
+    );
     expect(mails![0].Snippet).not.toContain('Bank account opening support');
     expect(mails![0].Snippet).not.toContain('120');
     // 계정 메일로는 가지 않는다

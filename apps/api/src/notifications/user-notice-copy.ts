@@ -84,18 +84,3 @@ export function userNoticeTitle(
   const titles = TITLES[kind];
   return (language && titles[language]) || titles[FALLBACK];
 }
-
-/** 견적 도착 메일 본문 — 견적 내용은 싣지 않고 앱으로 안내만 한다 (수신 주소가 검증되지 않은 연락수단일 수 있다) */
-const QUOTE_EMAIL_BODY: Record<string, string> = {
-  ko: 'LUNOTE 앱에서 견적을 확인해 주세요.',
-  en: 'Open the LUNOTE app to view your quote.',
-  ja: 'LUNOTEアプリでお見積りをご確認ください。',
-  zh: '请打开 LUNOTE 应用查看您的报价。',
-  de: 'Öffnen Sie die LUNOTE-App, um Ihr Angebot anzusehen.',
-  es: 'Abre la app de LUNOTE para ver tu presupuesto.',
-};
-
-/** 언어가 없거나 목록에 없으면 영어 */
-export function quoteEmailBody(language: string | null | undefined): string {
-  return (language && QUOTE_EMAIL_BODY[language]) || QUOTE_EMAIL_BODY[FALLBACK];
-}
