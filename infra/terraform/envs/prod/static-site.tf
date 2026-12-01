@@ -83,12 +83,14 @@ resource "aws_s3_bucket_policy" "site" {
 }
 
 locals {
-  # site/ 아래 전체를 업로드한다 (index + 법적 문서 4개 + 공용 CSS + 공유 미리보기 이미지)
+  # site/ 아래 전체를 업로드한다 (index + 법적 문서 4개 + 공용 CSS + 공유 미리보기 이미지 + 히어로 사진 + 스토어 배지)
   site_files = fileset("${path.module}/site", "**")
   site_content_types = {
     html = "text/html; charset=utf-8"
     css  = "text/css; charset=utf-8"
     png  = "image/png"
+    jpg  = "image/jpeg"
+    svg  = "image/svg+xml"
   }
 }
 
