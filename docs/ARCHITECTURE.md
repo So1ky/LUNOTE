@@ -42,7 +42,7 @@ graph TB
         subgraph VPC
             subgraph "Public Subnet (2 AZ)"
                 ALB
-                NAT[NAT Gateway]
+                NAT[NAT 인스턴스<br/>fck-nat]
             end
             subgraph "Private Subnet (2 AZ)"
                 subgraph EKS
@@ -68,11 +68,17 @@ graph TB
 
 ## 4. 네트워크 설계
 
-- VPC 1개, 2개 AZ. 퍼블릭 서브넷에는 ALB와 NAT Gateway만 둔다.
+- VPC 1개, 2개 AZ. 퍼블릭 서브넷에는 ALB와 NAT 인스턴스만 둔다.
 - EKS 노드, RDS, Redis는 전부 프라이빗 서브넷. RDS는 인터넷에서 절대 직접 접근 불가.
 - 보안그룹은 최소권한: `RDS SG ← EKS 노드 SG(5432)`, `Redis SG ← EKS 노드 SG(6379)`처럼
   SG 참조 방식으로만 연다. CIDR 전체 개방 금지.
-- NAT Gateway는 비용 절감을 위해 초기 1개(단일 AZ)로 시작하고, 트래픽 성장 시 AZ별로 확장.
+- **아웃바운드 NAT는 fck-nat 인스턴스 1대(t4g.nano, 단일 AZ)로 낸다 (2026-12-02 결정)**. 관리형 NAT Gateway는
+  트래픽과 무관한 시간 요금이 ≈$42/월인데 11월 처리 요금은 $0.32였다. 인스턴스는 ASG(크기 1)가 교체하고,
+  고정 ENI·EIP를 부팅 때 다시 붙여 라우팅 경로와 나가는 공인 IP가 유지된다. 감수하는 것: 인스턴스가 죽으면
+  교체될 때까지 몇 분간 프라이빗 서브넷의 아웃바운드(PortOne 조회·메일·푸시·이미지 pull)가 끊긴다 — 인바운드
+  (ALB→API)는 영향 없고 결제 검증은 웹훅 재시도로 복구된다. 모든 아웃바운드가 커뮤니티 AMI(fck-nat)를 거친다는
+  점도 받아들인 결정이다. **되돌리는 기준은 트래픽이 아니라 아웃바운드 중단 손실이 NAT Gateway 요금을 넘는 시점**
+  (`envs/prod`의 `use_nat_instance = false`로 apply — NAT Gateway 1개 구성으로 복귀, 나가는 IP는 바뀐다).
 - S3 Gateway VPC 엔드포인트(무료)를 프라이빗 라우팅 테이블에 붙여 같은 리전 S3 트래픽을 NAT 밖으로 뺀다
   — Loki·Tempo 저장, ECR 이미지 레이어(ECR은 레이어를 S3에서 내려받음). ECR API 등 Interface 엔드포인트는
   시간 요금이 절감액보다 커서 두지 않는다(2026-10-08).
@@ -282,6 +288,8 @@ prod 승격 = overlays/prod의 SHA 두 줄(base ref + newTag) 변경 PR → 사�
   누적 실결제 10건 도달 시 `multi_az = true` 복원 (§12 가용성 방침).
 - **(2026-10-04) EKS 구축분**: 컨트롤플레인 $73 + NAT 재개 ≈$44 + 코어 노드 t4g.medium×1 ≈$30 +
   EBS·KMS ≈$3 ≈ **$150/월** (추정치). Spot 노드는 워크로드가 있을 때만 과금. 전체 합계 ≈$190/월.
+- **(2026-12-02) NAT Gateway → fck-nat 인스턴스**: 11월 청구 $273.31 중 NAT Gateway $42.80.
+  t4g.nano 온디맨드 ≈$4/월(추정치)로 대체해 ≈-$38/월. 공인 IPv4 요금은 EIP 1개로 동일.
 - **(2026-10-06) prod 워크로드**: API Pod 2개를 서로 다른 노드에 두기 위한 Spot 노드 1대 ≈ +$10~15/월(추정치).
   metrics-server·staging Redis는 기존 노드에 얹어 추가 비용 없음.
 - **(2026-10-06) 관측성**: 코어 노드 t4g.medium→t4g.large ≈ +$30/월(깨어 있는 시간) + EBS 40Gi(Prometheus 20·Loki 10·Tempo 10) ≈$4 +
@@ -515,8 +523,8 @@ prod 승격 = overlays/prod의 SHA 두 줄(base ref + newTag) 변경 PR → 사�
 - **가용성 방침 (2026-09-22 SPOF 검토, 2026-10-04 개정)**: RDS는 **Single-AZ로 운영하다
   누적 실결제 10건 도달 시 Multi-AZ 전환** (`envs/prod/rds.tf`의 `multi_az` 속성 — 온라인 변경).
   데이터 유실 위험은 PITR(5분)로 Single-AZ에서도 동일, Multi-AZ가 더해주는 건 1~2분 자동
-  페일오버뿐이라 실사용자 발생 전까지 ≈$20/월을 아낀다. NAT는 1개 유지(비용 우선,
-  AZ별 확장은 무중단 재적용 가능), Redis 단일 노드 유지(인앱 알림 DB-first 설계로 완화됨).
+  페일오버뿐이라 실사용자 발생 전까지 ≈$20/월을 아낀다. NAT는 단일 AZ 1개 유지(비용 우선,
+  2026-12-02부터 fck-nat 인스턴스 — §4), Redis 단일 노드 유지(인앱 알림 DB-first 설계로 완화됨).
 - **앱 최소 지원 OS**: Expo SDK 57(RN 0.86) 기준 iOS 15.1 이상. 출시 시 확정한다.
 
 ## 13. 로드맵
