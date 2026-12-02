@@ -15,3 +15,9 @@ variable "use_nat_instance" {
   type        = bool
   default     = true
 }
+
+variable "alert_email" {
+  description = "CloudWatch 알람을 받을 이메일 — 공개 저장소라 기본값 없이 local.auto.tfvars(gitignore)로 준다. null이면 구독을 만들지 않는다"
+  type        = string
+  default     = null
+}

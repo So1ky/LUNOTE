@@ -23,3 +23,8 @@ output "nat_instance_public_ip" {
   description = "fck-nat 인스턴스의 고정 공인 IP (NAT Gateway 모드에서는 null)"
   value       = one(aws_eip.nat_instance[*].public_ip)
 }
+
+output "nat_instance_asg_name" {
+  description = "fck-nat ASG 이름 — CloudWatch 알람 차원용 (NAT Gateway 모드에서는 null)"
+  value       = one(module.fck_nat[*].name)
+}
