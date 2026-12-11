@@ -11,29 +11,84 @@ from datetime import datetime, timedelta, timezone
 
 import boto3
 
-# Cost Explorer의 서비스 이름 중 뜻이 안 드러나는 것만 바꿔 표시한다.
-SERVICE_LABELS = {"EC2 - Other": "EC2 기타(EBS·데이터 전송)"}
+# Cost Explorer의 이름을 읽기 쉽게 바꿔 표시한다. 목록에 없으면 원래 이름 그대로 나온다.
+SERVICE_LABELS = {
+    "Amazon Elastic Compute Cloud - Compute": "EC2",
+    "EC2 - Other": "EC2 기타(EBS·데이터 전송)",
+    "Amazon Elastic Container Service for Kubernetes": "EKS",
+    "Amazon Relational Database Service": "RDS",
+    "Amazon ElastiCache": "ElastiCache",
+    "Amazon Elastic Load Balancing": "ELB",
+    "Amazon Virtual Private Cloud": "VPC",
+    "AWS Secrets Manager": "Secrets Manager",
+    "Amazon Simple Storage Service": "S3",
+    "AWS Key Management Service": "KMS",
+    "AmazonCloudWatch": "CloudWatch",
+    "Amazon EC2 Container Registry (ECR)": "ECR",
+}
+# 사용 유형(리전 접두어 뺀 것)의 앞부분 → 표시 이름. {}에는 콜론 뒤(인스턴스 종류)가 들어간다.
+USAGE_LABELS = {
+    "BoxUsage:": "{} 온디맨드",
+    "SpotUsage:": "{} 스팟",
+    "AmazonEKS-Hours:perCluster": "클러스터 고정 요금",
+    "InstanceUsage:": "{} 인스턴스",
+    "NodeUsage:": "{} 노드",
+    "LoadBalancerUsage": "로드밸런서",
+    "PublicIPv4:InUseAddress": "공인 IPv4",
+    "NatGateway-Hours": "NAT Gateway",
+    "NatGateway-Bytes": "NAT Gateway 처리량",
+    "EBS:VolumeUsage.gp3": "EBS gp3 볼륨",
+    "DataTransfer-Regional-Bytes": "AZ 간 전송",
+    "RDS:GP3-Storage": "스토리지",
+    "RDS:ChargedBackupUsage": "백업",
+    "AWSSecretsManager-Secrets": "시크릿",
+    "Requests-Tier1": "쓰기 요청",
+    "TimedStorage-ByteHrs": "저장 용량",
+    "KMS-Keys": "키",
+    "CW:GMD-Metrics": "GetMetricData 조회",
+}
+REGION_PREFIXES = ("APN2-", "ap-northeast-2-")
+DISCORD_MAX_LENGTH = 2000
+
+
+def usage_label(usage_type, quantity, unit):
+    """사용 유형을 표시 이름으로 바꾸고, 시간 단위면 대수(24시간 = 1)나 시간을 붙인다."""
+    for prefix in REGION_PREFIXES:
+        usage_type = usage_type.removeprefix(prefix)
+    label = usage_type
+    for prefix, template in USAGE_LABELS.items():
+        if usage_type.startswith(prefix):
+            label = template.format(usage_type[len(prefix) :])
+            break
+    if unit == "Hrs":
+        # 하루 종일 켜져 있던 것만 대수로 센다. 중간에 뜨거나 내려간 것은 시간으로 보여 준다.
+        count = quantity / 24
+        label += f" ×{count:.0f}" if abs(count - round(count)) < 0.01 and count >= 1 else f" {quantity:.0f}시간"
+    return label
 
 
 def daily_costs(ce, day):
-    """day 하루의 서비스별 비용을 금액 내림차순으로 돌려준다."""
+    """day 하루의 비용을 {서비스: [(사용 유형 표시 이름, 금액)]}으로 돌려준다."""
     costs = {}
     params = {
         "TimePeriod": {"Start": day.isoformat(), "End": (day + timedelta(days=1)).isoformat()},
         "Granularity": "DAILY",
-        "Metrics": ["UnblendedCost"],
-        "GroupBy": [{"Type": "DIMENSION", "Key": "SERVICE"}],
+        "Metrics": ["UnblendedCost", "UsageQuantity"],
+        "GroupBy": [{"Type": "DIMENSION", "Key": "SERVICE"}, {"Type": "DIMENSION", "Key": "USAGE_TYPE"}],
     }
     while True:
         page = ce.get_cost_and_usage(**params)
         for result in page["ResultsByTime"]:
             for group in result["Groups"]:
+                service, usage_type = group["Keys"]
+                usage = group["Metrics"]["UsageQuantity"]
+                label = usage_label(usage_type, float(usage["Amount"]), usage["Unit"])
                 amount = float(group["Metrics"]["UnblendedCost"]["Amount"])
-                costs[group["Keys"][0]] = costs.get(group["Keys"][0], 0.0) + amount
+                costs.setdefault(service, []).append((label, amount))
         if "NextPageToken" not in page:
             break
         params["NextPageToken"] = page["NextPageToken"]
-    return sorted(costs.items(), key=lambda item: item[1], reverse=True)
+    return costs
 
 
 def month_total(ce, last_day):
@@ -51,19 +106,25 @@ def month_total(ce, last_day):
 
 def build_message(ce, day):
     costs = daily_costs(ce, day)
+    totals = {service: sum(amount for _, amount in usages) for service, usages in costs.items()}
     next_day = day + timedelta(days=1)
     lines = [
         f"**AWS 비용 {day:%m/%d}** (KST {day:%m/%d} 09:00 ~ {next_day:%m/%d} 09:00)",
-        f"합계 **${sum(amount for _, amount in costs):.2f}**",
+        f"합계 **${sum(totals.values()):.2f}**",
     ]
-    # 반올림해 $0.00이 되는 서비스는 뺀다.
-    lines += [
-        f"• {SERVICE_LABELS.get(service, service)} ${amount:.2f}" for service, amount in costs if amount >= 0.005
-    ]
+    # 반올림해 $0.00이 되는 줄은 뺀다.
+    for service, total in sorted(totals.items(), key=lambda item: item[1], reverse=True):
+        if total < 0.005:
+            continue
+        lines.append(f"- **{SERVICE_LABELS.get(service, service)}** ${total:.2f}")
+        for label, amount in sorted(costs[service], key=lambda item: item[1], reverse=True):
+            if amount >= 0.005:
+                lines.append(f"  - {label} ${amount:.2f}")
     # 보고 대상일이 말일이면 그 달 합계를 붙인다 — 세금·크레딧은 월초에 확정되므로 청구서와 조금 다를 수 있다.
     if next_day.day == 1:
         lines.append(f"{day.month}월 합계 **${month_total(ce, day):.2f}**")
-    return "\n".join(lines)
+    # 디스코드는 2000자를 넘는 메시지를 거절한다.
+    return "\n".join(lines)[:DISCORD_MAX_LENGTH]
 
 
 def handler(event, context):
