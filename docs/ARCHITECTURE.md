@@ -199,6 +199,9 @@ graph TB
   **P95 > 3s 1분 지속(초당 1건 이상일 때, critical — 2026-10-08 부하 테스트에서 ≈1분 폭증이 warning 경로(for 5m + group_wait 1m)에 묻혀
   디스코드 0건이었다. 저트래픽의 느린 요청 몇 건은 5분 warning이 맡는다)**, 결제 금액 불일치, 웹훅 처리 실패,
   Pod CrashLoopBackOff, 노드 NotReady, RDS 여유 스토리지 < 2GiB·커넥션 > 80(CloudWatch — Grafana 규칙이 Alertmanager로 전달).
+- **일일 비용 알림 (2026-12-12)**: EventBridge Scheduler(매일 21:00 KST) → Lambda → Cost Explorer → 디스코드(비용 전용 채널).
+  전날(UTC 하루 = KST 09:00~다음 날 09:00) 합계와 서비스별 비용, 보고 대상일이 말일이면 월 합계. 클러스터 밖에 둬
+  EKS·NAT 상태나 컴퓨트 전환과 무관하다. 집계 지연 때문에 마감 12시간 뒤에 조회한다. 실패는 CloudWatch 알람 → 이메일.
 - **대시보드(git ConfigMap)**: ① 서비스(OTel http 메트릭) ② 비즈니스(결제 성공률·문의→결제 전환 — Grafana PostgreSQL 데이터소스,
   읽기 전용 사용자 `grafana_ro`, `payments`·`quote_requests`만) ③ 인프라(노드·클러스터 + CloudWatch RDS).
 - **접속**: Grafana·ArgoCD·Jenkins UI는 Tailscale Operator Ingress(`https://<name>.<tailnet>.ts.net`) — 인터넷 노출 0, port-forward 불필요.
@@ -294,6 +297,7 @@ prod 승격 = overlays/prod의 SHA 두 줄(base ref + newTag) 변경 PR → 사�
   metrics-server·staging Redis는 기존 노드에 얹어 추가 비용 없음.
 - **(2026-10-06) 관측성**: 코어 노드 t4g.medium→t4g.large ≈ +$30/월(깨어 있는 시간) + EBS 40Gi(Prometheus 20·Loki 10·Tempo 10) ≈$4 +
   S3·CloudWatch GetMetricData ≈$1~2 ≈ **+$35/월**. Tailscale·디스코드·Sentry 무료 티어.
+- **(2026-12-12) 일일 비용 알림**: Cost Explorer API 요청당 $0.01 × 하루 1회(말일분은 2회) ≈ $0.3/월. Lambda·Scheduler는 무료 구간.
 - 전체 스택은 Terraform만으로 재현 가능해야 한다 — 리전 장애 등 최악의 상황에서 RDS 백업 + `terraform apply`로 복구하는 것이 DR 전략의 기본이다.
 
 ## 11. 보안 체크리스트
