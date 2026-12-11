@@ -137,3 +137,13 @@ resource "aws_cloudwatch_metric_alarm" "cost_report_errors" {
 
   alarm_actions = [aws_sns_topic.alerts.arn]
 }
+
+# ---- 비용 할당 태그 ----
+# 활성화한 뒤의 비용부터 태그별로 나뉜다(반영까지 최대 24시간). 알림에 EC2 역할(코어 노드·스팟 노드·NAT)을
+# 붙이기 위한 준비 — 데이터가 쌓이면 Lambda에서 태그별 조회를 추가한다.
+resource "aws_ce_cost_allocation_tag" "cost_report" {
+  for_each = toset(["eks:nodegroup-name", "karpenter.sh/nodepool", "Name"])
+
+  tag_key = each.value
+  status  = "Active"
+}
