@@ -5,7 +5,19 @@ variable "enable_bastion" {
 }
 
 variable "enable_nat_gateway" {
-  description = "NAT Gateway — 노드를 전부 내린 동안에만 false (scripts/infra-power.sh sleep). 노드가 있으면 반드시 true"
+  description = "아웃바운드 NAT — 노드를 전부 내린 동안에만 false (scripts/infra-power.sh sleep). 노드가 있으면 반드시 true"
   type        = bool
   default     = true
+}
+
+variable "use_nat_instance" {
+  description = "true면 fck-nat 인스턴스, false면 관리형 NAT Gateway. 아웃바운드 중단 손실이 NAT Gateway 요금(≈$42/월)을 넘으면 false로 되돌린다"
+  type        = bool
+  default     = true
+}
+
+variable "alert_email" {
+  description = "CloudWatch 알람을 받을 이메일 — 공개 저장소라 기본값 없이 local.auto.tfvars(gitignore)로 준다. null이면 구독을 만들지 않는다"
+  type        = string
+  default     = null
 }

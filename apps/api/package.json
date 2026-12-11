@@ -97,8 +97,9 @@
   },
   "overrides": {
     "deepmerge-ts": "^8.0.0",
+    "effect": "^3.22.1",
     "find-my-way": "^9.7.0",
-    "multer": "^2.4.0",
+    "multer": "^2.5.0",
     "mysql2": "^3.22.0"
   },
   "jest": {

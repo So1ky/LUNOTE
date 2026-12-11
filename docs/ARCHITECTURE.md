@@ -42,7 +42,7 @@ graph TB
         subgraph VPC
             subgraph "Public Subnet (2 AZ)"
                 ALB
-                NAT[NAT Gateway]
+                NAT[NAT 인스턴스<br/>fck-nat]
             end
             subgraph "Private Subnet (2 AZ)"
                 subgraph EKS
@@ -68,11 +68,17 @@ graph TB
 
 ## 4. 네트워크 설계
 
-- VPC 1개, 2개 AZ. 퍼블릭 서브넷에는 ALB와 NAT Gateway만 둔다.
+- VPC 1개, 2개 AZ. 퍼블릭 서브넷에는 ALB와 NAT 인스턴스만 둔다.
 - EKS 노드, RDS, Redis는 전부 프라이빗 서브넷. RDS는 인터넷에서 절대 직접 접근 불가.
 - 보안그룹은 최소권한: `RDS SG ← EKS 노드 SG(5432)`, `Redis SG ← EKS 노드 SG(6379)`처럼
   SG 참조 방식으로만 연다. CIDR 전체 개방 금지.
-- NAT Gateway는 비용 절감을 위해 초기 1개(단일 AZ)로 시작하고, 트래픽 성장 시 AZ별로 확장.
+- **아웃바운드 NAT는 fck-nat 인스턴스 1대(t4g.nano, 단일 AZ)로 낸다 (2026-12-02 결정)**. 관리형 NAT Gateway는
+  트래픽과 무관한 시간 요금이 ≈$42/월인데 11월 처리 요금은 $0.32였다. 인스턴스는 ASG(크기 1)가 교체하고,
+  고정 ENI·EIP를 부팅 때 다시 붙여 라우팅 경로와 나가는 공인 IP가 유지된다. 감수하는 것: 인스턴스가 죽으면
+  교체될 때까지 몇 분간 프라이빗 서브넷의 아웃바운드(PortOne 조회·메일·푸시·이미지 pull)가 끊긴다 — 인바운드
+  (ALB→API)는 영향 없고 결제 검증은 웹훅 재시도로 복구된다. 모든 아웃바운드가 커뮤니티 AMI(fck-nat)를 거친다는
+  점도 받아들인 결정이다. **되돌리는 기준은 트래픽이 아니라 아웃바운드 중단 손실이 NAT Gateway 요금을 넘는 시점**
+  (`envs/prod`의 `use_nat_instance = false`로 apply — NAT Gateway 1개 구성으로 복귀, 나가는 IP는 바뀐다).
 - S3 Gateway VPC 엔드포인트(무료)를 프라이빗 라우팅 테이블에 붙여 같은 리전 S3 트래픽을 NAT 밖으로 뺀다
   — Loki·Tempo 저장, ECR 이미지 레이어(ECR은 레이어를 S3에서 내려받음). ECR API 등 Interface 엔드포인트는
   시간 요금이 절감액보다 커서 두지 않는다(2026-10-08).
@@ -193,6 +199,9 @@ graph TB
   **P95 > 3s 1분 지속(초당 1건 이상일 때, critical — 2026-10-08 부하 테스트에서 ≈1분 폭증이 warning 경로(for 5m + group_wait 1m)에 묻혀
   디스코드 0건이었다. 저트래픽의 느린 요청 몇 건은 5분 warning이 맡는다)**, 결제 금액 불일치, 웹훅 처리 실패,
   Pod CrashLoopBackOff, 노드 NotReady, RDS 여유 스토리지 < 2GiB·커넥션 > 80(CloudWatch — Grafana 규칙이 Alertmanager로 전달).
+- **일일 비용 알림 (2026-12-12)**: EventBridge Scheduler(매일 21:00 KST) → Lambda → Cost Explorer → 디스코드(비용 전용 채널).
+  전날(UTC 하루 = KST 09:00~다음 날 09:00) 합계와 서비스별 비용, 보고 대상일이 말일이면 월 합계. 클러스터 밖에 둬
+  EKS·NAT 상태나 컴퓨트 전환과 무관하다. 집계 지연 때문에 마감 12시간 뒤에 조회한다. 실패는 CloudWatch 알람 → 이메일.
 - **대시보드(git ConfigMap)**: ① 서비스(OTel http 메트릭) ② 비즈니스(결제 성공률·문의→결제 전환 — Grafana PostgreSQL 데이터소스,
   읽기 전용 사용자 `grafana_ro`, `payments`·`quote_requests`만) ③ 인프라(노드·클러스터 + CloudWatch RDS).
 - **접속**: Grafana·ArgoCD·Jenkins UI는 Tailscale Operator Ingress(`https://<name>.<tailnet>.ts.net`) — 인터넷 노출 0, port-forward 불필요.
@@ -282,10 +291,13 @@ prod 승격 = overlays/prod의 SHA 두 줄(base ref + newTag) 변경 PR → 사�
   누적 실결제 10건 도달 시 `multi_az = true` 복원 (§12 가용성 방침).
 - **(2026-10-04) EKS 구축분**: 컨트롤플레인 $73 + NAT 재개 ≈$44 + 코어 노드 t4g.medium×1 ≈$30 +
   EBS·KMS ≈$3 ≈ **$150/월** (추정치). Spot 노드는 워크로드가 있을 때만 과금. 전체 합계 ≈$190/월.
+- **(2026-12-02) NAT Gateway → fck-nat 인스턴스**: 11월 청구 $273.31 중 NAT Gateway $42.80.
+  t4g.nano 온디맨드 ≈$4/월(추정치)로 대체해 ≈-$38/월. 공인 IPv4 요금은 EIP 1개로 동일.
 - **(2026-10-06) prod 워크로드**: API Pod 2개를 서로 다른 노드에 두기 위한 Spot 노드 1대 ≈ +$10~15/월(추정치).
   metrics-server·staging Redis는 기존 노드에 얹어 추가 비용 없음.
 - **(2026-10-06) 관측성**: 코어 노드 t4g.medium→t4g.large ≈ +$30/월(깨어 있는 시간) + EBS 40Gi(Prometheus 20·Loki 10·Tempo 10) ≈$4 +
   S3·CloudWatch GetMetricData ≈$1~2 ≈ **+$35/월**. Tailscale·디스코드·Sentry 무료 티어.
+- **(2026-12-12) 일일 비용 알림**: Cost Explorer API 요청당 $0.01 × 하루 1회(말일분은 2회) ≈ $0.3/월. Lambda·Scheduler는 무료 구간.
 - 전체 스택은 Terraform만으로 재현 가능해야 한다 — 리전 장애 등 최악의 상황에서 RDS 백업 + `terraform apply`로 복구하는 것이 DR 전략의 기본이다.
 
 ## 11. 보안 체크리스트
@@ -379,6 +391,15 @@ prod 승격 = overlays/prod의 SHA 두 줄(base ref + newTag) 변경 PR → 사�
 - **권한 시점**: 첫 문의 제출 직후 안내 화면(1회) → OS 팝업. 이미 허용된 기기는 로그인 때 조용히 upsert(단, 설정에서 끈 기기는 기기 플래그 `optedOut`으로 제외). 설정 화면 토글, 거절 상태면 OS 설정으로.
 - 자격증명: iOS APNs 키·Android FCM V1은 EAS credentials. `EXPO_PUSH_ACCESS_TOKEN`(선택, 시크릿)은 Enhanced push security용.
 - 범위 밖: 유형별 on/off, 뱃지, 영수증 폴링, 관리자 푸시.
+
+### 견적 도착 메일 (2026-12-01 결정)
+
+- 사용자 알림 중 **`QUOTE_SENT`만** 메일로도 보낸다. 제목·본문은 **영어 고정**(`[LUNOTE] Your quote is ready`) — 인앱·푸시와 달리 프로필 언어를 따르지 않는다(기획 결정). 앱을 안 열거나 푸시를 끈 사용자가 견적을 놓치지 않게 하기 위함 — 기획 요청.
+- **수신 주소**: 문의의 연락수단이 `email: <주소>`이고 형식이 유효하면 그 주소, 아니면 가입 계정 메일. 연락수단 주소는 검증되지 않은 자유 입력이라
+  **본문에 견적 금액·설명·문의 내용을 넣지 않는다**(앱에서 확인하라는 한 줄만).
+- `USER_QUOTE_EMAIL` 잡은 커밋 후 등록(fire-and-forget, 재시도 3회 후 최종 실패 허용). payload는 `requestId`뿐 — 주소는 발송 시 조회한다(계정 삭제 절의 잡 payload 규칙).
+  탈퇴한 사용자에게는 보내지 않는다.
+- 범위 밖: 다른 알림 유형의 메일, 메일 다국어, 수신 거부 설정, HTML 메일.
 
 ### 소셜 로그인 (2026-10-09 결정)
 
@@ -506,8 +527,8 @@ prod 승격 = overlays/prod의 SHA 두 줄(base ref + newTag) 변경 PR → 사�
 - **가용성 방침 (2026-09-22 SPOF 검토, 2026-10-04 개정)**: RDS는 **Single-AZ로 운영하다
   누적 실결제 10건 도달 시 Multi-AZ 전환** (`envs/prod/rds.tf`의 `multi_az` 속성 — 온라인 변경).
   데이터 유실 위험은 PITR(5분)로 Single-AZ에서도 동일, Multi-AZ가 더해주는 건 1~2분 자동
-  페일오버뿐이라 실사용자 발생 전까지 ≈$20/월을 아낀다. NAT는 1개 유지(비용 우선,
-  AZ별 확장은 무중단 재적용 가능), Redis 단일 노드 유지(인앱 알림 DB-first 설계로 완화됨).
+  페일오버뿐이라 실사용자 발생 전까지 ≈$20/월을 아낀다. NAT는 단일 AZ 1개 유지(비용 우선,
+  2026-12-02부터 fck-nat 인스턴스 — §4), Redis 단일 노드 유지(인앱 알림 DB-first 설계로 완화됨).
 - **앱 최소 지원 OS**: Expo SDK 57(RN 0.86) 기준 iOS 15.1 이상. 출시 시 확정한다.
 
 ## 13. 로드맵

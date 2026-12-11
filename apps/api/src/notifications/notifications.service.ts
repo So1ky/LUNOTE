@@ -46,8 +46,18 @@ export type UserPushJob = {
   requestId?: number;
 };
 
+/** 견적 도착 → 사용자 메일 (커밋 후 등록). 주소는 잡에 싣지 않고 발송 시 조회 — 완료 잡이 Redis에 남기 때문 */
+export type UserQuoteEmailJob = {
+  type: 'USER_QUOTE_EMAIL';
+  requestId: number;
+};
+
 export type NotificationJob =
-  AdminEmailJob | AdminPaymentPaidEmailJob | AdminDisputeEmailJob | UserPushJob;
+  | AdminEmailJob
+  | AdminPaymentPaidEmailJob
+  | AdminDisputeEmailJob
+  | UserPushJob
+  | UserQuoteEmailJob;
 
 @Injectable()
 export class NotificationsService {
@@ -346,6 +356,11 @@ export class NotificationsService {
 
   /** 사용자 푸시 잡 등록 — enqueueAdminEmail과 같은 규칙(커밋 후·fire-and-forget) */
   enqueueUserPush(job: UserPushJob) {
+    this.enqueueAdminEmail(job);
+  }
+
+  /** 견적 도착 메일 잡 등록 — enqueueAdminEmail과 같은 규칙(커밋 후·fire-and-forget) */
+  enqueueUserQuoteEmail(job: UserQuoteEmailJob) {
     this.enqueueAdminEmail(job);
   }
 
