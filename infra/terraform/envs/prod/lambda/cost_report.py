@@ -48,6 +48,9 @@ USAGE_LABELS = {
     "CW:GMD-Metrics": "GetMetricData 조회",
 }
 REGION_PREFIXES = ("APN2-", "ap-northeast-2-")
+EC2_SERVICE = "Amazon Elastic Compute Cloud - Compute"
+# EC2 인스턴스의 Name 태그 → 역할. Karpenter 노드는 Name이 노드 이름이라 nodepool 태그로 가린다.
+ROLE_LABELS = {"core": "코어 노드", "lunote-nat": "NAT"}
 DISCORD_MAX_LENGTH = 2000
 
 
@@ -91,6 +94,25 @@ def daily_costs(ce, day):
     return costs
 
 
+def ec2_role_costs(ce, day):
+    """day 하루의 EC2 비용을 {역할: 금액}으로 돌려준다. 비용 할당 태그 Name·karpenter.sh/nodepool 기준."""
+    page = ce.get_cost_and_usage(
+        TimePeriod={"Start": day.isoformat(), "End": (day + timedelta(days=1)).isoformat()},
+        Granularity="DAILY",
+        Metrics=["UnblendedCost"],
+        Filter={"Dimensions": {"Key": "SERVICE", "Values": [EC2_SERVICE]}},
+        GroupBy=[{"Type": "TAG", "Key": "Name"}, {"Type": "TAG", "Key": "karpenter.sh/nodepool"}],
+    )
+    roles = {}
+    for result in page["ResultsByTime"]:
+        for group in result["Groups"]:
+            # 키는 "태그 키$값" 꼴이고, 태그가 없으면 값이 비어 있다.
+            name, nodepool = (key.split("$", 1)[1] for key in group["Keys"])
+            role = "스팟 노드" if nodepool else ROLE_LABELS.get(name, name or "태그 없음")
+            roles[role] = roles.get(role, 0) + float(group["Metrics"]["UnblendedCost"]["Amount"])
+    return roles
+
+
 def month_total(ce, last_day):
     """last_day가 속한 달의 1일부터 last_day까지 합계."""
     page = ce.get_cost_and_usage(
@@ -117,6 +139,11 @@ def build_message(ce, day):
         if total < 0.005:
             continue
         lines.append(f"- **{SERVICE_LABELS.get(service, service)}** ${total:.2f}")
+        if service == EC2_SERVICE:
+            roles = sorted(ec2_role_costs(ce, day).items(), key=lambda item: item[1], reverse=True)
+            shown = " · ".join(f"{role} ${amount:.2f}" for role, amount in roles if amount >= 0.005)
+            if shown:
+                lines.append(f"  - 역할별: {shown}")
         for label, amount in sorted(costs[service], key=lambda item: item[1], reverse=True):
             if amount >= 0.005:
                 lines.append(f"  - {label} ${amount:.2f}")
