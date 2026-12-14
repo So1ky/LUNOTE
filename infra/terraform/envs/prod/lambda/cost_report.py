@@ -96,20 +96,25 @@ def daily_costs(ce, day):
 
 def ec2_role_costs(ce, day):
     """day 하루의 EC2 비용을 {역할: 금액}으로 돌려준다. 비용 할당 태그 Name·karpenter.sh/nodepool 기준."""
-    page = ce.get_cost_and_usage(
-        TimePeriod={"Start": day.isoformat(), "End": (day + timedelta(days=1)).isoformat()},
-        Granularity="DAILY",
-        Metrics=["UnblendedCost"],
-        Filter={"Dimensions": {"Key": "SERVICE", "Values": [EC2_SERVICE]}},
-        GroupBy=[{"Type": "TAG", "Key": "Name"}, {"Type": "TAG", "Key": "karpenter.sh/nodepool"}],
-    )
+    params = {
+        "TimePeriod": {"Start": day.isoformat(), "End": (day + timedelta(days=1)).isoformat()},
+        "Granularity": "DAILY",
+        "Metrics": ["UnblendedCost"],
+        "Filter": {"Dimensions": {"Key": "SERVICE", "Values": [EC2_SERVICE]}},
+        "GroupBy": [{"Type": "TAG", "Key": "Name"}, {"Type": "TAG", "Key": "karpenter.sh/nodepool"}],
+    }
     roles = {}
-    for result in page["ResultsByTime"]:
-        for group in result["Groups"]:
-            # 키는 "태그 키$값" 꼴이고, 태그가 없으면 값이 비어 있다.
-            name, nodepool = (key.split("$", 1)[1] for key in group["Keys"])
-            role = "스팟 노드" if nodepool else ROLE_LABELS.get(name, name or "태그 없음")
-            roles[role] = roles.get(role, 0) + float(group["Metrics"]["UnblendedCost"]["Amount"])
+    while True:
+        page = ce.get_cost_and_usage(**params)
+        for result in page["ResultsByTime"]:
+            for group in result["Groups"]:
+                # 키는 "태그 키$값" 꼴이고, 태그가 없으면 값이 비어 있다.
+                name, nodepool = (key.split("$", 1)[1] for key in group["Keys"])
+                role = "스팟 노드" if nodepool else ROLE_LABELS.get(name, name or "태그 없음")
+                roles[role] = roles.get(role, 0) + float(group["Metrics"]["UnblendedCost"]["Amount"])
+        if "NextPageToken" not in page:
+            break
+        params["NextPageToken"] = page["NextPageToken"]
     return roles
 
 
@@ -164,7 +169,8 @@ def handler(event, context):
     webhook_url = json.loads(secret["SecretString"])["webhook-url"]
     request = urllib.request.Request(
         webhook_url,
-        data=json.dumps({"content": message}).encode(),
+        # Name 태그 값이 그대로 실리므로 @everyone 같은 멘션이 울리지 않게 막는다.
+        data=json.dumps({"content": message, "allowed_mentions": {"parse": []}}).encode(),
         # 디스코드는 기본 Python-urllib User-Agent를 403으로 막는다.
         headers={"Content-Type": "application/json", "User-Agent": "lunote-cost-report"},
     )
