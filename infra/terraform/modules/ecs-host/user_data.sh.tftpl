@@ -1,0 +1,36 @@
+#!/bin/bash
+set -eu
+
+cat >> /etc/ecs/ecs.config <<'EOF'
+ECS_CLUSTER=${cluster}
+ECS_ENABLE_TASK_IAM_ROLE=true
+ECS_ENABLE_TASK_IAM_ROLE_NETWORK_HOST=true
+EOF
+
+# 컨테이너가 쓰는 호스트 볼륨: Caddy 인증서, Tailscale 기기 상태
+mkdir -p /var/lib/caddy /var/lib/tailscale
+
+# 주 1회 보안 업데이트. AL2023은 릴리스 버전이 고정이라 --releasever=latest를 줘야 새 패치가 보인다.
+# docker·containerd·ecs-init은 뺀다(갱신되면 컨테이너가 전부 재시작된다) — 이들과 커널은 AMI 교체 때 올린다.
+cat > /etc/systemd/system/security-update.service <<'EOF'
+[Unit]
+Description=Weekly security updates
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/dnf -y upgrade --security --releasever=latest --exclude=docker* --exclude=containerd* --exclude=ecs-init* --exclude=runc*
+EOF
+cat > /etc/systemd/system/security-update.timer <<'EOF'
+[Unit]
+Description=Weekly security updates
+
+[Timer]
+OnCalendar=Sun 19:00 UTC
+RandomizedDelaySec=30m
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+EOF
+systemctl daemon-reload
+systemctl enable --now security-update.timer
