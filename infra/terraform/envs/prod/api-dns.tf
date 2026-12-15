@@ -40,10 +40,10 @@ data "aws_lb" "api" {
 }
 
 resource "aws_route53_record" "api" {
-  # api: prod API. ci-hooks: Jenkins 웹훅 수신 경로
+  # ci-hooks: Jenkins 웹훅 수신 경로
   # (경로·발신 IP 제한은 Ingress — infra/k8s/platform/namespaces/jenkins-webhook.yaml)
-  # api-staging은 ECS로 옮겼다(아래 api_ecs). EKS 철거 때 나머지도 옮기고 이 리소스와 data.aws_lb를 지운다
-  for_each = toset(["api", "ci-hooks"])
+  # api·api-staging은 ECS로 옮겼다(아래 api_ecs). EKS 철거 때 이 리소스와 data.aws_lb를 지운다
+  for_each = toset(["ci-hooks"])
 
   zone_id = aws_route53_zone.main.zone_id
   name    = "${each.key}.${local.domain}"
@@ -59,7 +59,7 @@ resource "aws_route53_record" "api" {
 # ECS 호스트로 가는 이름 — ALB 없이 Elastic IP를 직접 가리킨다 (ARCHITECTURE §12 'EKS → ECS 전환').
 # TTL 60초: 되돌릴 때(이 맵에서 빼고 위 for_each에 다시 넣는다) 1분 안에 EKS로 돌아간다.
 resource "aws_route53_record" "api_ecs" {
-  for_each = toset(["api-staging"])
+  for_each = toset(["api", "api-staging"])
 
   zone_id = aws_route53_zone.main.zone_id
   name    = "${each.key}.${local.domain}"
@@ -72,4 +72,9 @@ resource "aws_route53_record" "api_ecs" {
 moved {
   from = aws_route53_record.api["api-staging"]
   to   = aws_route53_record.api_ecs["api-staging"]
+}
+
+moved {
+  from = aws_route53_record.api["api"]
+  to   = aws_route53_record.api_ecs["api"]
 }

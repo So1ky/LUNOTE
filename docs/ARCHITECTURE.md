@@ -583,7 +583,7 @@ prod 승격 = overlays/prod의 SHA 두 줄(base ref + newTag) 변경 PR → 사�
     (추가 ≈$16 절감이지만 호스트 장애 시 BullMQ 대기 작업 유실), Lambda(BullMQ 상주 워커·콜드 스타트).
   - **되돌리는 기준**: 실사용량이 생겨 배포 지연이나 단일 장애점의 손실이 월 ≈$18을 넘으면 ALB를 다시 붙이고 Fargate로 옮긴다
     (같은 ECS라 태스크 정의·배포 파이프라인은 그대로 쓴다).
-  - **순서**: Terraform·이미지(트래픽 영향 없음) → 배포 파이프라인 → staging DNS 전환 → prod 기동·알람 → prod DNS 가중치 전환 →
+  - **순서**: Terraform·이미지(트래픽 영향 없음) → 배포 파이프라인 → staging DNS 전환 → prod 기동·알람 → prod DNS 전환 →
     관리자 웹 이전 → 3~7일 관찰 뒤 EKS·Karpenter·Jenkins·ArgoCD·관측 스택·ALB·NAT 철거. 철거 전까지는 DNS만 되돌려 EKS로 복귀할 수 있다.
     이 문서의 §3·§4·§8·§9·§10과 아래 EKS 관련 항목은 철거 때 정리한다.
 - **앱 최소 지원 OS**: Expo SDK 57(RN 0.86) 기준 iOS 15.1 이상. 출시 시 확정한다.
