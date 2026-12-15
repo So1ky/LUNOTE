@@ -123,8 +123,8 @@ module "ecs_host" {
 
   tailscale = {
     secret_arn = aws_secretsmanager_secret.tailscale_admin_web.arn
-    # EKS 쪽 프록시가 `admin`을 쓰는 동안은 임시 이름 — 관리자 웹 이전 때 `admin`으로 바꾼다
-    hostname = "admin-ecs"
+    # → https://admin.tail3e8320.ts.net (API의 CORS_ORIGINS와 같아야 한다)
+    hostname = "admin"
     tag      = "tag:admin-web"
   }
 }
