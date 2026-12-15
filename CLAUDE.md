@@ -8,10 +8,12 @@
 ## 확정 스택 (대안 제안 불필요)
 
 NestJS + Prisma + PostgreSQL, Redis/BullMQ, Passport / Expo RN /
-EKS(Spot+Karpenter) + Terraform + Jenkins/ArgoCD(PR 검사는 GitHub Actions) + Prometheus·Grafana·Loki / PortOne
-infra/k8s/가 ArgoCD GitOps 소스다.
+ECS(EC2 한 대) + Terraform + GitHub Actions + CloudWatch·Sentry / PortOne
 
-**현재 배포 환경은 staging(`api-staging.lunoteapp.com`, EKS)뿐이다.** prod는 아직 미구축.
+**EKS → ECS 전환 중이다(2026-12-15 결정, ARCHITECTURE.md §12).** 전환이 끝날 때까지 실제 운영은
+EKS(Spot+Karpenter) + Jenkins/ArgoCD + Prometheus·Grafana·Loki이고, infra/k8s/가 ArgoCD GitOps 소스다.
+
+**배포 환경은 staging(`api-staging.lunoteapp.com`)과 prod(`api.lunoteapp.com`)다.**
 구축 순서는 배포 마스터 체크리스트
 (`docs/superpowers/plans/` — 로컬 전용, git 추적 제외).
 

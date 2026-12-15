@@ -24,13 +24,15 @@
 | 큐/캐시 | **Redis + BullMQ** | 푸시 알림 발송, 웹훅 재처리 잡 |
 | 인증 | 이메일/비밀번호 + Google·Apple(네이티브 SDK ID 토큰을 서버가 jose로 검증) + JWT(Passport 가드) | 비밀번호는 argon2 해싱, 재설정은 이메일 링크 방식. 소셜 결정은 §11 소셜 로그인 |
 | 결제 | PortOne (페이팔 SPB) + 수동 계좌이체 | 웹훅 서명 검증 + 멱등성 필수, 계좌이체는 관리자 확인 흐름 |
-| 컨테이너 오케스트레이션 | AWS EKS | 코어 노드그룹 On-Demand + 워커 Spot(Karpenter) |
-| CI/CD | Jenkins(동적 에이전트 Pod) + ArgoCD, PR 검사는 GitHub Actions | GitOps 무중단 배포. PR 검사에는 배포 권한이 없다 |
+| 컨테이너 오케스트레이션 | **AWS ECS (EC2 방식, t4g.small 1대)** — 전환 중 | 2026-12-15 결정(§12 'EKS → ECS 전환'). 전환이 끝날 때까지 실제 운영은 EKS(코어 노드그룹 On-Demand + 워커 Spot·Karpenter) |
+| CI/CD | **GitHub Actions**(OIDC로 AWS 인증, ECR push → 마이그레이션 태스크 → ECS 서비스 갱신) — 전환 중 | 전환이 끝날 때까지 실제 배포는 Jenkins(동적 에이전트 Pod) + ArgoCD. PR 검사 워크플로에는 배포 권한이 없다 |
 | IaC | Terraform | 콘솔 수동 조작 금지 |
-| 관측성 | Prometheus + Grafana + Alertmanager + Loki + Tempo, 수집 Alloy, 앱 계측 OpenTelemetry | kube-prometheus-stack·loki·alloy·tempo Helm 차트. 알림은 디스코드 |
-| 시크릿 | AWS Secrets Manager + External Secrets Operator | 앱 Pod에는 IRSA로 최소권한 부여 |
+| 관측성 | **CloudWatch Logs·알람 + Sentry** — 전환 중 | 알림은 SNS → 이메일 + 디스코드. 전환이 끝날 때까지 실제 운영은 Prometheus + Grafana + Alertmanager + Loki + Tempo(수집 Alloy, 앱 계측 OpenTelemetry) |
+| 시크릿 | AWS Secrets Manager | ECS 태스크 정의가 시크릿 키를 직접 참조하고 권한은 태스크 역할로 부여(전환 중). 전환이 끝날 때까지는 External Secrets Operator + IRSA |
 
 ## 3. 시스템 아키텍처
+
+> **전환 중 (2026-12-15)**: 이 절은 현재 운영 중인 EKS 구성을 적은 것이다. ECS 전환(§12 'EKS → ECS 전환')이 끝나면 다시 쓴다.
 
 ```mermaid
 graph TB
@@ -67,6 +69,8 @@ graph TB
 ```
 
 ## 4. 네트워크 설계
+
+> **전환 중 (2026-12-15)**: 이 절은 현재 운영 중인 EKS 구성을 적은 것이다. ECS 전환(§12 'EKS → ECS 전환')이 끝나면 다시 쓴다.
 
 - VPC 1개, 2개 AZ. 퍼블릭 서브넷에는 ALB와 NAT 인스턴스만 둔다.
 - EKS 노드, RDS, Redis는 전부 프라이빗 서브넷. RDS는 인터넷에서 절대 직접 접근 불가.
@@ -184,6 +188,8 @@ graph TB
 
 ## 8. 관측성 (Observability)
 
+> **전환 중 (2026-12-15)**: 이 절은 현재 운영 중인 EKS 구성을 적은 것이다. ECS 전환(§12 'EKS → ECS 전환')이 끝나면 다시 쓴다.
+
 - **메트릭**: kube-prometheus-stack(Prometheus 보존 14일·PVC 20Gi, Grafana, Alertmanager). API는 OpenTelemetry SDK의
   Prometheus exporter로 **9464 포트**에 `/metrics`를 연다(ALB 경로 밖). `ServiceMonitor` 1개가 staging·prod를 함께 긁는다.
 - **로그**: Loki(SingleBinary, 저장소 S3, 보존 14일) + **Alloy**(Deployment 1개, K8s API로 Pod 로그 수집 — Promtail은 2026-03 EOL).
@@ -212,6 +218,8 @@ graph TB
   — 수면 모드 중에는 API·클러스터가 내려가 매일 다운 알림이 되기 때문.
 
 ## 9. CI/CD 파이프라인
+
+> **전환 중 (2026-12-15)**: 이 절은 현재 운영 중인 EKS 구성을 적은 것이다. ECS 전환(§12 'EKS → ECS 전환')이 끝나면 다시 쓴다.
 
 ```
 PR(develop·main 대상) → GitHub Actions: 세 앱 lint·타입 검사 + api 단위 테스트 (시크릿·배포 권한 없음)
@@ -285,6 +293,8 @@ prod 승격 = overlays/prod의 SHA 두 줄(base ref + newTag) 변경 PR → 사�
   보안 경계는 아니다 — 그 분리는 빌드를 깨끗한 체크아웃의 별도 Pod로 옮겨야 한다.
 
 ## 10. 비용 전략
+
+> **전환 중 (2026-12-15)**: 이 절은 현재 운영 중인 EKS 구성을 적은 것이다. ECS 전환(§12 'EKS → ECS 전환')이 끝나면 다시 쓴다.
 
 - 워커 노드: Karpenter + Spot. 코어 노드그룹(On-Demand 소형)에는 CoreDNS, ArgoCD 등 필수 컴포넌트만.
 - 예상 월 비용 $150~250 (EKS $73 + 노드 + NAT + RDS + ALB). 매출 발생 전 고정비이므로 월 단위로 실측·기록한다.
@@ -532,6 +542,35 @@ prod 승격 = overlays/prod의 SHA 두 줄(base ref + newTag) 변경 PR → 사�
   데이터 유실 위험은 PITR(5분)로 Single-AZ에서도 동일, Multi-AZ가 더해주는 건 1~2분 자동
   페일오버뿐이라 실사용자 발생 전까지 ≈$20/월을 아낀다. NAT는 단일 AZ 1개 유지(비용 우선,
   2026-12-02부터 fck-nat 인스턴스 — §4), Redis 단일 노드 유지(인앱 알림 DB-first 설계로 완화됨).
+- **EKS → ECS(EC2 한 대) 전환 (2026-12-15 결정)**: EKS는 학습 목적으로 골랐고 그 목적은 끝났다. 11월 청구 $273.31에서
+  워크로드가 도는 Spot 노드는 $8.28인데 그것을 돌리는 플랫폼(EKS 요금 $72 + 코어 노드 $39.89 + EBS $9.85)이 $122다. 트래픽이
+  거의 없으므로 **비용을 최우선으로 하고 AZ 분산을 포기한다**(사용자 결정). 전환 후 월 약 $96~100 예상(세전 추정치, 전환 전 ≈$231).
+  - **목표 구조**: ECS 클러스터 `lunote`에 EC2 `t4g.small` 1대(퍼블릭 서브넷 2a, Elastic IP). 그 위에 태스크 4개 —
+    `caddy`(80·443, Let's Encrypt), `api-prod`, `api-staging`(+ 비영속 Redis 컨테이너), `admin-web`(+ Tailscale 컨테이너, tailnet 전용).
+    **ALB와 NAT를 없앤다** — Route53 A 레코드가 Elastic IP를 직접 가리키고, 호스트가 퍼블릭 서브넷에 있어 아웃바운드에 NAT가 필요 없다.
+    RDS·ElastiCache는 프라이빗 서브넷에 그대로 두고 호스트에 기존 `lunote-app` SG를 붙인다(데이터 계층 규칙 불변).
+  - **배포**: GitHub Actions가 OIDC로 역할을 받아 ECR push → `prisma migrate deploy` 태스크(종료 코드 0 확인) → 서비스 갱신.
+    prod 배포 역할은 GitHub environment `prod`(승인 필수)에서만 받는다. 태스크 정의 골격은 Terraform, 이미지 태그만 CI가 새 리비전으로 등록.
+    호스트 포트가 고정이라 새·옛 태스크를 겹쳐 띄울 수 없어 **옛 태스크 중지 → 새 태스크 시작** 순서다. Caddy가 재시작 동안
+    요청을 붙잡아 두므로(`lb_try_duration`) 실패가 아니라 지연으로 나타난다. 실패한 배포는 서킷 브레이커가 되돌린다.
+  - **인증서는 DNS-01로 발급**한다(Caddy route53 플러그인을 넣은 이미지, ECR `lunote/caddy`). HTTP-01은 DNS가 이미 새 호스트를
+    가리켜야 발급돼 전환 순간 TLS 실패 구간이 생기고 가중치 전환도 쓸 수 없다. 권한은 caddy 태스크 역할에 `_acme-challenge` TXT 레코드 변경만.
+  - **관측**: 로그는 CloudWatch Logs(보관 30일, staging 7일). 5xx·지연 알람은 pino 요청 로그의 지표 필터로 만든다(ALB 지표가 없다).
+    결제 금액 불일치·웹훅 실패는 기존 로그 줄에 지표 필터. 호스트가 통째로 죽는 경우를 위해 Route53 상태 검사(`/health`)와 EC2 상태 검사 알람을 둔다.
+    트레이스는 끈다(`OTEL_TRACES_EXPORTER=none`), 오류 추적은 Sentry 유지. 알림은 SNS `lunote-alerts` → 이메일 + Lambda 전달기 → 디스코드.
+    ELK는 검토 후 기각 — Elasticsearch·Kibana용 4GB급 인스턴스(≈$30/월)가 절감액을 상쇄한다.
+  - **격리**: prod와 staging이 한 호스트(한 커널)를 쓴다. 태스크 역할 분리, IMDSv2 + hop limit 1(컨테이너가 인스턴스 역할을 못 받음),
+    읽기 전용 루트·비root(uid 1000)로 막는다. 인바운드는 80·443만, SSH 없이 SSM으로만 접속한다.
+  - **감수하는 것**: ① 호스트 1대가 단일 장애점 — 복구될 때까지 API 전체가 멈춘다. ② 배포 때 요청이 최대 수십 초 지연된다.
+    ③ 호스트 OS·Caddy 패치를 직접 책임진다(자동 보안 업데이트 + 주기적 AMI 교체). ④ API 호스트가 ALB 없이 인터넷에 직접 붙는다.
+    ⑤ 배포 권한이 GitHub에 생긴다 — 공개 저장소라 OIDC 신뢰 조건과 environment 승인이 울타리다.
+  - **기각**: Fargate 최소 구성 + ALB 유지(월 ≈$18 더 듦 — 무중단 배포·호스트 관리 없음과 맞바꾼 금액), ElastiCache를 호스트 Redis로
+    (추가 ≈$16 절감이지만 호스트 장애 시 BullMQ 대기 작업 유실), Lambda(BullMQ 상주 워커·콜드 스타트).
+  - **되돌리는 기준**: 실사용량이 생겨 배포 지연이나 단일 장애점의 손실이 월 ≈$18을 넘으면 ALB를 다시 붙이고 Fargate로 옮긴다
+    (같은 ECS라 태스크 정의·배포 파이프라인은 그대로 쓴다).
+  - **순서**: Terraform·이미지(트래픽 영향 없음) → 배포 파이프라인 → staging DNS 전환 → prod 기동·알람 → prod DNS 가중치 전환 →
+    관리자 웹 이전 → 3~7일 관찰 뒤 EKS·Karpenter·Jenkins·ArgoCD·관측 스택·ALB·NAT 철거. 철거 전까지는 DNS만 되돌려 EKS로 복귀할 수 있다.
+    이 문서의 §3·§4·§8·§9·§10과 아래 EKS 관련 항목은 철거 때 정리한다.
 - **앱 최소 지원 OS**: Expo SDK 57(RN 0.86) 기준 iOS 15.1 이상. 출시 시 확정한다.
 
 ## 13. 로드맵
