@@ -67,7 +67,7 @@ data "aws_iam_policy_document" "ecs_deploy" {
   }
 
   statement {
-    actions   = ["ecs:DescribeTasks"]
+    actions   = ["ecs:DescribeTasks", "ecs:StopTask"] # StopTask: 제한 시간을 넘긴 마이그레이션 중지
     resources = ["${local.ecs_arn_prefix}:task/${module.ecs_host.cluster_name}/*"]
   }
 

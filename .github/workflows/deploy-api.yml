@@ -103,43 +103,67 @@ jobs:
         continue-on-error: true
         run: npm audit --omit=dev --audit-level=high
 
+  # 외부 코드(npm 의존성, Dockerfile, 스캐너)가 도는 job에는 AWS 자격 증명을 받을 수단(id-token)을 주지 않는다
   build:
     needs: test
     runs-on: ubuntu-24.04-arm # 운영 호스트가 arm64(t4g)
     timeout-minutes: 20
-    permissions:
-      contents: read
-      id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: 이미지 빌드
-        run: docker build -t "$ECR_REGISTRY/$ECR_REPO:$GITHUB_SHA" apps/api
-      # 스캔한 이미지 = 올리는 이미지. 기준은 Jenkins와 같다(HIGH·CRITICAL, 수정본이 있는 것만)
+        run: |
+          docker build -t "$ECR_REGISTRY/$ECR_REPO:$GITHUB_SHA" apps/api
+          docker save -o "$RUNNER_TEMP/image.tar" "$ECR_REGISTRY/$ECR_REPO:$GITHUB_SHA"
+      # 스캔한 이미지 = 올리는 이미지(같은 tar). 기준은 Jenkins와 같다(HIGH·CRITICAL, 수정본이 있는 것만)
       - name: Trivy 스캔
         run: |
-          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+          docker run --rm -v "$RUNNER_TEMP/image.tar:/image.tar:ro" \
             aquasec/trivy:0.75.0@sha256:af6acf9a6b85dfe389a1941505c0ce9efef52a4719635e1a962f022a3d855daa \
-            image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 \
-            "$ECR_REGISTRY/$ECR_REPO:$GITHUB_SHA"
-      # 외부 코드(npm 의존성, Dockerfile)가 도는 빌드·스캔이 끝난 뒤에 자격 증명을 받는다
+            image --input /image.tar --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: api-image
+          path: ${{ runner.temp }}/image.tar
+          retention-days: 1
+          if-no-files-found: error
+
+  push:
+    needs: build
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: api-image
+          path: ${{ runner.temp }}
       - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
           role-to-assume: arn:aws:iam::${{ env.AWS_ACCOUNT_ID }}:role/lunote-gha-staging
           aws-region: ${{ env.AWS_REGION }}
       - name: ECR push
         run: |
-          # 불변 태그 — 같은 커밋을 다시 돌리면(재실행) 이미 있는 이미지를 그대로 쓴다
-          if aws ecr describe-images --repository-name "$ECR_REPO" --image-ids imageTag="$GITHUB_SHA" >/dev/null 2>&1; then
-            echo "이미 push된 커밋 — 건너뜀"
+          # 불변 태그. 이 커밋의 첫 실행인데 태그가 이미 있으면 누군가 먼저 올린 것이므로 그 이미지를 믿지 않고 멈춘다.
+          # 재실행(같은 run의 2번째 이상 시도)일 때만 앞선 시도가 올린 이미지를 그대로 쓴다.
+          if out=$(aws ecr describe-images --repository-name "$ECR_REPO" --image-ids imageTag="$GITHUB_SHA" 2>&1); then
+            if [ "$GITHUB_RUN_ATTEMPT" = "1" ]; then
+              echo "중단: 이 실행이 올리지 않은 $GITHUB_SHA 태그가 이미 있다"
+              exit 1
+            fi
+            echo "앞선 시도가 push한 이미지 — 건너뜀"
             exit 0
           fi
+          case "$out" in *ImageNotFoundException*) ;; *) echo "$out"; exit 1 ;; esac
+          docker load -i "$RUNNER_TEMP/image.tar"
           aws ecr get-login-password | docker login --username AWS --password-stdin "$ECR_REGISTRY"
           docker push "$ECR_REGISTRY/$ECR_REPO:$GITHUB_SHA"
 
   staging:
-    needs: build
+    needs: push
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     permissions:

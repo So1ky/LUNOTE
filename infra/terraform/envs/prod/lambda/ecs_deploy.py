@@ -83,16 +83,20 @@ def handler(event, context):
         if task["lastStatus"] == "STOPPED":
             break
         if context.get_remaining_time_in_millis() < 30_000:
-            raise RuntimeError(f"마이그레이션이 제한 시간 안에 끝나지 않았다(태스크 {task_id}) — 서비스는 갱신하지 않았다")
+            # 내버려 두면 태스크가 계속 돈다(k8s Job의 activeDeadlineSeconds에 해당하는 장치)
+            ecs.stop_task(cluster=CLUSTER, task=task_arn, reason="migration deadline exceeded")
+            raise RuntimeError(
+                f"마이그레이션이 제한 시간 안에 끝나지 않아 중지했다(태스크 {task_id}, 상태 {task['lastStatus']}) — 서비스는 갱신하지 않았다"
+            )
         time.sleep(5)
 
     exit_code = task["containers"][0].get("exitCode")
-    lines = migration_logs(task_id)
     if exit_code != 0:
+        # 로그는 실패했을 때만 돌려준다 — 호출한 쪽(공개 저장소의 Actions 로그)에 그대로 찍힌다
         raise RuntimeError(
             f"마이그레이션 실패(종료 코드 {exit_code}, {task.get('stoppedReason')}) — 서비스는 갱신하지 않았다\n"
-            + "\n".join(lines[-40:])
+            + "\n".join(migration_logs(task_id)[-40:])
         )
 
     ecs.update_service(cluster=CLUSTER, service=SERVICE, taskDefinition=api_arn)
-    return {"taskDefinition": api_arn, "migrationTask": task_id, "migrationLogs": lines[-40:]}
+    return {"taskDefinition": api_arn, "migrationTask": task_id}

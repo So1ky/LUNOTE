@@ -30,19 +30,33 @@ if [ "$(jq -r '.FunctionError // empty' "$WORK/meta.json")" != "" ]; then
   exit 1
 fi
 API_ARN=$(jq -r '.taskDefinition' "$WORK/out.json")
-jq -r '.migrationLogs[]? | "   | " + .' "$WORK/out.json"
 echo "   마이그레이션 종료 코드 0, 새 리비전 $API_ARN"
 
 echo "== 2/2 서비스 안정화 대기: $SERVICE"
-aws ecs wait services-stable --cluster "$CLUSTER" --services "$SERVICE"
-
-# 서킷 브레이커가 롤백하면 서비스는 "안정"이 되지만 태스크 정의가 이전 것으로 돌아가 있다
-CURRENT=$(aws ecs describe-services --cluster "$CLUSTER" --services "$SERVICE" \
-  --query 'services[0].deployments[?status==`PRIMARY`]|[0].taskDefinition' --output text)
-if [ "$CURRENT" != "$API_ARN" ]; then
-  echo "실패: 배포가 롤백됐다 — 현재 $CURRENT" >&2
-  aws ecs describe-services --cluster "$CLUSTER" --services "$SERVICE" \
-    --query 'services[0].events[:5][].message' --output text | tr '\t' '\n' >&2
-  exit 1
-fi
-echo "완료: $SERVICE → $TAG"
+# 서킷 브레이커가 롤백하면 PRIMARY 배포의 태스크 정의가 이전 것으로 돌아간다. 최대 15분 본다
+n=0
+while :; do
+  STATE=$(aws ecs describe-services --cluster "$CLUSTER" --services "$SERVICE" \
+    --query 'services[0].deployments[?status==`PRIMARY`]|[0].[taskDefinition,rolloutState]' --output text)
+  # shellcheck disable=SC2086 # 공백·탭으로 나뉜 두 값(태스크 정의 ARN, 상태)을 일부러 쪼갠다
+  set -- $STATE
+  CURRENT=${1:-}
+  ROLLOUT=${2:-}
+  if [ "$CURRENT" != "$API_ARN" ] || [ "$ROLLOUT" = "FAILED" ]; then
+    echo "실패: 배포가 롤백됐다 — 현재 $CURRENT ($ROLLOUT)" >&2
+    break
+  fi
+  if [ "$ROLLOUT" = "COMPLETED" ]; then
+    echo "완료: $SERVICE → $TAG"
+    exit 0
+  fi
+  n=$((n + 1))
+  if [ "$n" -ge 90 ]; then
+    echo "실패: 15분 안에 안정되지 않았다 — 현재 $ROLLOUT" >&2
+    break
+  fi
+  sleep 10
+done
+aws ecs describe-services --cluster "$CLUSTER" --services "$SERVICE" \
+  --query 'services[0].events[:5][].message' --output text | tr '\t' '\n' >&2
+exit 1
