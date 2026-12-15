@@ -45,6 +45,8 @@ data "aws_iam_policy_document" "gha_assume" {
   }
 }
 
+# CI는 태스크 정의를 등록하거나 태스크를 직접 띄울 수 없다 — 배포 Lambda(ecs-deploy.tf)에 "이 태그를 배포하라"고
+# 요청만 한다. staging과 prod가 서버 한 대를 공유해서, 임의의 컨테이너 설정을 등록·실행할 수 있으면 서버 전체 권한이 된다.
 data "aws_iam_policy_document" "gha_deploy" {
   for_each = local.gha_envs
 
@@ -54,7 +56,7 @@ data "aws_iam_policy_document" "gha_deploy" {
     resources = ["*"]
   }
 
-  # 배포 전에 이미지가 있는지 확인. push는 빌드를 하는 staging 역할만
+  # push는 빌드를 하는 staging 역할만
   statement {
     sid = "EcrImage"
     actions = concat(
@@ -64,55 +66,24 @@ data "aws_iam_policy_document" "gha_deploy" {
     resources = [module.ecr.repository_arn]
   }
 
-  # 리소스 단위로 좁힐 수 없는 액션. 등록한 정의를 "실행"하려면 아래 PassRole·RunTask·UpdateService가 필요하다
   statement {
-    sid       = "TaskDefinitions"
-    actions   = ["ecs:RegisterTaskDefinition", "ecs:DescribeTaskDefinition", "ecs:ListTaskDefinitions"]
+    sid       = "RequestDeploy"
+    actions   = ["lambda:InvokeFunction"]
+    resources = [aws_lambda_function.ecs_deploy[each.key].arn]
+  }
+
+  # 배포 결과 확인(안정화 대기·롤백 감지). prod 역할은 "staging에서 지금 도는 이미지"를 확인하려고 staging 서비스도 읽는다
+  statement {
+    sid       = "WatchService"
+    actions   = ["ecs:DescribeServices"]
+    resources = [for env in(each.key == "prod" ? ["staging", "prod"] : [each.key]) : "${local.ecs_arn_prefix}:service/${module.ecs_host.cluster_name}/api-${env}"]
+  }
+
+  # 읽기 전용 — 리소스 단위로 좁힐 수 없는 액션
+  statement {
+    sid       = "ReadTaskDefinition"
+    actions   = ["ecs:DescribeTaskDefinition"]
     resources = ["*"]
-  }
-
-  # 자기 환경의 역할만 태스크 정의에 넣을 수 있다 — staging 워크플로가 prod 역할(= prod 시크릿·버킷)을 쓰는 경로를 막는다
-  statement {
-    sid       = "PassOwnRoles"
-    actions   = ["iam:PassRole"]
-    resources = [aws_iam_role.api[each.key].arn, module.ecs_host.execution_role_arns["api-${each.key}"]]
-
-    condition {
-      test     = "StringEquals"
-      variable = "iam:PassedToService"
-      values   = ["ecs-tasks.amazonaws.com"]
-    }
-  }
-
-  statement {
-    sid       = "RunMigration"
-    actions   = ["ecs:RunTask"]
-    resources = ["${local.ecs_arn_prefix}:task-definition/lunote-api-${each.key}-migrate:*"]
-
-    condition {
-      test     = "ArnEquals"
-      variable = "ecs:cluster"
-      values   = [module.ecs_host.cluster_arn]
-    }
-  }
-
-  statement {
-    sid       = "WatchTasks"
-    actions   = ["ecs:DescribeTasks"]
-    resources = ["${local.ecs_arn_prefix}:task/${module.ecs_host.cluster_name}/*"]
-  }
-
-  statement {
-    sid       = "DeployService"
-    actions   = ["ecs:UpdateService", "ecs:DescribeServices"]
-    resources = ["${local.ecs_arn_prefix}:service/${module.ecs_host.cluster_name}/api-${each.key}"]
-  }
-
-  # 마이그레이션이 실패했을 때 그 로그를 워크플로에 출력
-  statement {
-    sid       = "ReadOwnLogs"
-    actions   = ["logs:GetLogEvents"]
-    resources = ["arn:aws:logs:ap-northeast-2:${data.aws_caller_identity.current.account_id}:log-group:${module.ecs_host.api_log_group_names[each.key]}:log-stream:*"]
   }
 }
 

@@ -1,82 +1,39 @@
 #!/bin/sh
-# ECS API 배포 — 이미지 태그만 바꾼 새 태스크 정의 리비전을 등록하고, 마이그레이션을 돌린 뒤 서비스를 갱신한다.
+# ECS API 배포 — 배포 Lambda에 "이 태그를 배포하라"고 요청하고, 서비스가 새 리비전으로 안정될 때까지 지켜본다.
 #   sh scripts/ecs-deploy.sh <staging|prod> <이미지 태그(git SHA)>
 # GitHub Actions(deploy-api.yml)와 로컬이 같은 스크립트를 쓴다. 전제: aws CLI v2, jq, 자격 증명(환경 변수 또는 프로필).
-# 마이그레이션이 실패하면 서비스는 건드리지 않는다. 롤백 = 이전 태그로 다시 실행.
+# 태스크 정의 등록·마이그레이션·서비스 갱신은 Lambda(lunote-deploy-<env>)가 한다 — 호출하는 쪽은 태그만 정할 수 있다
+# (infra/terraform/envs/prod/ecs-deploy.tf). 마이그레이션이 실패하면 서비스는 갱신되지 않는다. 롤백 = 이전 태그로 다시 실행.
 set -eu
 
 ENV=${1:?환경(staging|prod)}
 TAG=${2:?이미지 태그(git SHA)}
 case "$ENV" in staging | prod) ;; *) echo "환경은 staging 또는 prod: $ENV" >&2; exit 2 ;; esac
+printf '%s' "$TAG" | grep -Eq '^[0-9a-f]{12,40}$' || { echo "태그는 git SHA(소문자 16진수 12~40자): $TAG" >&2; exit 2; }
 
 export AWS_REGION="${AWS_REGION:-ap-northeast-2}"
+# Lambda가 마이그레이션이 끝날 때까지 응답하지 않는다 — CLI가 시간 초과로 재시도해 배포가 두 번 돌지 않게 한다
+export AWS_MAX_ATTEMPTS=1
 CLUSTER=lunote
-REPO=lunote/api
 SERVICE="api-$ENV"
-API_FAMILY="lunote-api-$ENV"
-MIGRATE_FAMILY="lunote-api-$ENV-migrate"
-LOG_GROUP="/lunote/ecs/api-$ENV"
 
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 
-echo "== 1/4 이미지 확인: $REPO:$TAG"
-if ! aws ecr describe-images --repository-name "$REPO" --image-ids imageTag="$TAG" >/dev/null 2>&1; then
-  echo "중단: ECR에 $REPO:$TAG 가 없다" >&2
+echo "== 1/2 배포 요청: $ENV ← $TAG (이미지 확인 → 태스크 정의 등록 → 마이그레이션 → 서비스 갱신)"
+aws lambda invoke --function-name "lunote-deploy-$ENV" --payload "{\"tag\":\"$TAG\"}" \
+  --cli-binary-format raw-in-base64-out --cli-read-timeout 660 --output json "$WORK/out.json" >"$WORK/meta.json"
+
+if [ "$(jq -r '.FunctionError // empty' "$WORK/meta.json")" != "" ]; then
+  echo "실패: 배포 Lambda 오류" >&2
+  jq -r '.errorMessage // .' "$WORK/out.json" >&2
   exit 1
 fi
+API_ARN=$(jq -r '.taskDefinition' "$WORK/out.json")
+jq -r '.migrationLogs[]? | "   | " + .' "$WORK/out.json"
+echo "   마이그레이션 종료 코드 0, 새 리비전 $API_ARN"
 
-# 패밀리의 최신 리비전에서 API 이미지의 태그만 바꿔 새 리비전을 등록하고 ARN을 출력한다.
-# 골격(환경 변수·시크릿·역할·자원)은 Terraform이 등록한 최신 리비전을 그대로 따른다.
-register() {
-  family=$1
-  aws ecs describe-task-definition --task-definition "$family" --query taskDefinition --output json |
-    jq --arg repo "/$REPO:" --arg tag "$TAG" '
-      .containerDefinitions |= map(if (.image | contains($repo)) then .image |= sub(":[^:/]+$"; ":" + $tag) else . end)
-      | del(.taskDefinitionArn, .revision, .status, .requiresAttributes, .compatibilities,
-            .registeredAt, .registeredBy, .deregisteredAt)' >"$WORK/$family.json"
-  if ! grep -q "$REPO:$TAG" "$WORK/$family.json"; then
-    echo "중단: $family 에서 $REPO 이미지를 찾지 못했다" >&2
-    exit 1
-  fi
-  aws ecs register-task-definition --cli-input-json "file://$WORK/$family.json" \
-    --query taskDefinition.taskDefinitionArn --output text
-}
-
-echo "== 2/4 태스크 정의 등록"
-MIGRATE_ARN=$(register "$MIGRATE_FAMILY")
-API_ARN=$(register "$API_FAMILY")
-echo "   $MIGRATE_ARN"
-echo "   $API_ARN"
-
-echo "== 3/4 마이그레이션"
-aws ecs run-task --cluster "$CLUSTER" --task-definition "$MIGRATE_ARN" --launch-type EC2 \
-  --started-by "deploy-$(printf '%s' "$TAG" | cut -c1-12)" --output json >"$WORK/run.json"
-TASK_ARN=$(jq -r '.tasks[0].taskArn // empty' "$WORK/run.json")
-if [ -z "$TASK_ARN" ]; then
-  echo "중단: 마이그레이션 태스크를 띄우지 못했다" >&2
-  jq -c '.failures' "$WORK/run.json" >&2
-  exit 1
-fi
-TASK_ID=${TASK_ARN##*/}
-aws ecs wait tasks-stopped --cluster "$CLUSTER" --tasks "$TASK_ARN"
-aws ecs describe-tasks --cluster "$CLUSTER" --tasks "$TASK_ARN" --output json >"$WORK/task.json"
-EXIT_CODE=$(jq -r '.tasks[0].containers[0].exitCode // "none"' "$WORK/task.json")
-
-# 로그 드라이버가 non-blocking이라 종료 직후에는 아직 안 올라왔을 수 있다 — 출력은 참고용이고 판정은 종료 코드로 한다
-aws logs get-log-events --log-group-name "$LOG_GROUP" --log-stream-name "migrate/migrate/$TASK_ID" \
-  --start-from-head --query 'events[].message' --output text 2>/dev/null | tr '\t' '\n' | sed 's/^/   | /' || true
-
-if [ "$EXIT_CODE" != "0" ]; then
-  echo "중단: 마이그레이션 실패(종료 코드 $EXIT_CODE) — 서비스는 갱신하지 않았다" >&2
-  jq -r '.tasks[0] | "   stoppedReason: \(.stoppedReason // "-")\n   container: \(.containers[0].reason // "-")"' "$WORK/task.json" >&2
-  exit 1
-fi
-echo "   종료 코드 0"
-
-echo "== 4/4 서비스 갱신: $SERVICE"
-aws ecs update-service --cluster "$CLUSTER" --service "$SERVICE" --task-definition "$API_ARN" \
-  --query 'service.taskDefinition' --output text >/dev/null
+echo "== 2/2 서비스 안정화 대기: $SERVICE"
 aws ecs wait services-stable --cluster "$CLUSTER" --services "$SERVICE"
 
 # 서킷 브레이커가 롤백하면 서비스는 "안정"이 되지만 태스크 정의가 이전 것으로 돌아가 있다
@@ -88,4 +45,4 @@ if [ "$CURRENT" != "$API_ARN" ]; then
     --query 'services[0].events[:5][].message' --output text | tr '\t' '\n' >&2
   exit 1
 fi
-echo "완료: $SERVICE → $REPO:$TAG"
+echo "완료: $SERVICE → $TAG"

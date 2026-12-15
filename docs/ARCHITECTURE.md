@@ -553,13 +553,16 @@ prod 승격 = overlays/prod의 SHA 두 줄(base ref + newTag) 변경 PR → 사�
     prod 배포 역할은 GitHub environment `prod`(승인 필수)에서만 받는다. 태스크 정의 골격은 Terraform, 이미지 태그만 CI가 새 리비전으로 등록.
     호스트 포트가 고정이라 새·옛 태스크를 겹쳐 띄울 수 없어 **옛 태스크 중지 → 새 태스크 시작** 순서다. Caddy가 재시작 동안
     요청을 붙잡아 두므로(`lb_try_duration`) 실패가 아니라 지연으로 나타난다. 실패한 배포는 서킷 브레이커가 되돌린다.
-  - **배포 파이프라인 (2026-12-15)**: `.github/workflows/deploy-api.yml` + `scripts/ecs-deploy.sh`(로컬·CI 공용). 배포 역할은 환경별 2개 —
-    `lunote-gha-staging`(신뢰 조건 develop 브랜치, ECR push 가능)과 `lunote-gha-prod`(신뢰 조건 environment `prod`, ECR 읽기만).
-    각 역할은 `iam:PassRole`을 자기 환경의 태스크·실행 역할로만 할 수 있어 staging 워크플로가 prod 시크릿·버킷에 닿는 태스크를 만들 수 없다.
+  - **배포 파이프라인 (2026-12-15)**: `.github/workflows/deploy-api.yml` → `scripts/ecs-deploy.sh`(로컬·CI 공용) → **배포 Lambda**
+    `lunote-deploy-{staging,prod}`. CI 역할(`lunote-gha-staging` = develop 브랜치, `lunote-gha-prod` = environment `prod`)은 ECR push(staging만)와
+    Lambda 호출만 할 수 있고 **태스크 정의를 등록하거나 태스크를 띄울 수 없다**. Lambda가 Terraform이 등록한 리비전을 원본으로
+    이미지 태그만 바꿔 등록 → 마이그레이션 → 서비스 갱신을 한다. 이유: staging과 prod가 서버 한 대를 공유해서, 임의의 컨테이너 설정
+    (특권·호스트 마운트)을 등록·실행할 수 있는 주체는 서버 전체 권한을 갖는다 — CI가 정할 수 있는 것을 "어느 태그를 올릴지"로 줄였다.
+    Lambda 역할은 환경별이고 `iam:PassRole`을 자기 환경의 태스크·실행 역할로만 한다. Lambda 코드는 Terraform apply로만 바뀐다.
     ECR 태그는 **git SHA 40자**(Jenkins는 12자 — 병행 기간에 불변 태그가 충돌하지 않는다). 마이그레이션은 전용 태스크 정의
-    `lunote-api-<env>-migrate`로 돌린다 — API 정의는 호스트 포트가 고정이라 서비스가 떠 있는 동안 같은 정의로 태스크를 더 띄울 수 없다.
-    prod 승격은 staging 태스크 정의에 등록된 적 있는 SHA만 받는다. 감수: `ecs:RegisterTaskDefinition`은 리소스 단위로 좁힐 수 없다
-    (등록은 되지만 PassRole·RunTask·UpdateService가 막혀 실행되지 않는다). Terraform이 골격을 바꿔도 다음 배포 때까지 서비스에 반영되지 않는다.
+    `lunote-api-<env>-migrate` — API 정의는 호스트 포트가 고정이라 서비스가 떠 있는 동안 같은 정의로 태스크를 더 띄울 수 없다.
+    prod 승격은 staging에서 **지금 돌고 있는** SHA만 받는다. Terraform이 골격을 바꾸면 Lambda의 원본 ARN도 같은 apply로 바뀌고,
+    서비스에는 다음 배포 때 반영된다. 기각: CI가 직접 태스크 정의 등록(위 이유), 배포마다 사람이 terraform apply(자동 배포 불가).
   - **인증서는 DNS-01로 발급**한다(Caddy route53 플러그인을 넣은 이미지, ECR `lunote/caddy`). HTTP-01은 DNS가 이미 새 호스트를
     가리켜야 발급돼 전환 순간 TLS 실패 구간이 생기고 가중치 전환도 쓸 수 없다. 권한은 caddy 태스크 역할에 `_acme-challenge` TXT 레코드 변경만.
   - **관측**: 로그는 CloudWatch Logs(보관 30일, staging 7일). 5xx·지연 알람은 pino 요청 로그의 지표 필터로 만든다(ALB 지표가 없다).

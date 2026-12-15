@@ -176,16 +176,13 @@ jobs:
         with:
           role-to-assume: arn:aws:iam::${{ env.AWS_ACCOUNT_ID }}:role/lunote-gha-prod
           aws-region: ${{ env.AWS_REGION }}
-      # staging이 실제로 돌린 이미지만 승격한다 — staging 태스크 정의 리비전 중에 이 이미지가 있어야 한다
-      - name: staging 배포 이력 확인
+      # staging에서 지금 실제로 돌고 있는 이미지만 승격한다(등록 이력이 아니라 현재 배포 상태로 확인)
+      - name: staging 배포 상태 확인
         run: |
-          found=no
-          for arn in $(aws ecs list-task-definitions --family-prefix lunote-api-staging --sort DESC --max-items 30 \
-            --query 'taskDefinitionArns[]' --output text); do
-            case "$arn" in *lunote-api-staging-migrate:*) continue ;; esac
-            image=$(aws ecs describe-task-definition --task-definition "$arn" \
-              --query 'taskDefinition.containerDefinitions[?name==`api`]|[0].image' --output text)
-            if [ "$image" = "$ECR_REGISTRY/$ECR_REPO:$SHA" ]; then found=yes; break; fi
-          done
-          [ "$found" = yes ] || { echo "staging에 배포된 적 없는 SHA: $SHA"; exit 1; }
+          taskdef=$(aws ecs describe-services --cluster lunote --services api-staging \
+            --query 'services[0].deployments[?status==`PRIMARY` && rolloutState==`COMPLETED`]|[0].taskDefinition' --output text)
+          [ "$taskdef" != "None" ] || { echo "staging 배포가 진행 중이거나 실패 상태다"; exit 1; }
+          image=$(aws ecs describe-task-definition --task-definition "$taskdef" \
+            --query 'taskDefinition.containerDefinitions[?name==`api`]|[0].image' --output text)
+          [ "$image" = "$ECR_REGISTRY/$ECR_REPO:$SHA" ] || { echo "staging이 돌리는 이미지($image)와 다른 SHA: $SHA"; exit 1; }
       - run: sh scripts/ecs-deploy.sh prod "$SHA"
