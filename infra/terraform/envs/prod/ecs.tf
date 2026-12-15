@@ -18,7 +18,7 @@ locals {
   # 태스크 정의 골격에 넣는 이미지 태그(git SHA). API는 배포 파이프라인이 새 리비전으로 태그만 바꾸므로
   # 여기 값은 "처음 띄울 때의 태그"다. RDS CA가 들어간 이미지(apps/api/Dockerfile)여야 DB에 붙는다.
   ecs_image_tags = {
-    caddy       = "537a0d58df01" # scripts/caddy-release.sh가 push한 태그
+    caddy       = "a5fec85403f3" # scripts/caddy-release.sh가 push한 태그
     admin_web   = "1371a1f513ec"
     api_staging = "5330e8485dea" # RDS CA가 들어간 첫 이미지
     api_prod    = "5330e8485dea"
