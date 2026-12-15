@@ -122,6 +122,11 @@ resource "aws_instance" "host" {
 resource "aws_eip" "host" {
   domain = "vpc"
   tags   = { Name = "${var.name}-ecs-host" }
+
+  # DNS가 이 주소를 직접 가리킨다 — 잃으면 이름이 남의 IP를 가리키게 된다
+  lifecycle {
+    prevent_destroy = true
+  }
 }
 
 resource "aws_eip_association" "host" {
