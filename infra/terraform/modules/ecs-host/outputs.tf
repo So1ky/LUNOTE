@@ -14,6 +14,10 @@ output "api_log_group_names" {
   value = { for env, g in aws_cloudwatch_log_group.api : env => g.name }
 }
 
+output "caddy_log_group_name" {
+  value = aws_cloudwatch_log_group.caddy.name
+}
+
 output "cluster_arn" {
   value = aws_ecs_cluster.this.arn
 }

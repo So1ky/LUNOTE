@@ -569,6 +569,11 @@ prod 승격 = overlays/prod의 SHA 두 줄(base ref + newTag) 변경 PR → 사�
     결제 금액 불일치·웹훅 실패는 기존 로그 줄에 지표 필터. 호스트가 통째로 죽는 경우를 위해 Route53 상태 검사(`/health`)와 EC2 상태 검사 알람을 둔다.
     트레이스는 끈다(`OTEL_TRACES_EXPORTER=none`), 오류 추적은 Sentry 유지. 알림은 SNS `lunote-alerts` → 이메일 + Lambda 전달기 → 디스코드.
     ELK는 검토 후 기각 — Elasticsearch·Kibana용 4GB급 인스턴스(≈$30/월)가 절감액을 상쇄한다.
+  - **알람(prod만, `envs/prod/ecs-alarms.tf`)**: 5xx 5분 5건 이상 · 3초 이상 걸린 요청 5분 5건 이상(`/health` 제외) · 결제 불일치 1건 ·
+    웹훅 실패 1건(웹훅 경로의 4xx·5xx + '알 수 없는 결제' 로그) · Caddy 인증서 오류 1건 · 바깥 상태 검사 실패 · EC2 상태 검사 실패 ·
+    RDS 여유 스토리지 2GiB 미만 · RDS 커넥션 80 초과 · 로그 수집량 시간당 30MB 초과 · OS 멈춤 3분 지속 시 자동 재부팅. P95 알람은 옮기지 않았다 — 트래픽이 적어 백분위가
+    요청 몇 건에 좌우되므로 "느린 요청 건수"로 본다. 상태 검사는 이름이 아니라 Elastic IP를 직접 본다(DNS 전환 전에도 ECS 쪽을 본다).
+    Route53 상태 검사 지표는 us-east-1에만 생겨 그 알람과 SNS 토픽 하나는 us-east-1에 있다. staging은 스캐너·수동 호출로 오탐만 늘어 걸지 않는다.
   - **격리**: prod와 staging이 한 호스트(한 커널)를 쓴다. 태스크 역할 분리, IMDSv2 + hop limit 1(컨테이너가 인스턴스 역할을 못 받음),
     읽기 전용 루트·비root(uid 1000)로 막는다. 인바운드는 80·443만, SSH 없이 SSM으로만 접속한다.
   - **감수하는 것**: ① 호스트 1대가 단일 장애점 — 복구될 때까지 API 전체가 멈춘다. ② 배포 때 요청이 최대 수십 초 지연된다.
