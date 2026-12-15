@@ -108,14 +108,19 @@ jobs:
     needs: test
     runs-on: ubuntu-24.04-arm # 운영 호스트가 arm64(t4g)
     timeout-minutes: 20
+    outputs:
+      image-id: ${{ steps.build.outputs.image-id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: 이미지 빌드
+        id: build
         run: |
           docker build -t "$ECR_REGISTRY/$ECR_REPO:$GITHUB_SHA" apps/api
           docker save -o "$RUNNER_TEMP/image.tar" "$ECR_REGISTRY/$ECR_REPO:$GITHUB_SHA"
+          # 이미지 ID(설정 다이제스트) — push job이 받은 tar가 스캔한 그 이미지인지 대조한다
+          echo "image-id=$(docker image inspect --format '{{.Id}}' "$ECR_REGISTRY/$ECR_REPO:$GITHUB_SHA")" >> "$GITHUB_OUTPUT"
       # 스캔한 이미지 = 올리는 이미지(같은 tar). 기준은 Jenkins와 같다(HIGH·CRITICAL, 수정본이 있는 것만)
       - name: Trivy 스캔
         run: |
@@ -146,19 +151,27 @@ jobs:
           role-to-assume: arn:aws:iam::${{ env.AWS_ACCOUNT_ID }}:role/lunote-gha-staging
           aws-region: ${{ env.AWS_REGION }}
       - name: ECR push
+        env:
+          EXPECTED_ID: ${{ needs.build.outputs.image-id }}
         run: |
-          # 불변 태그. 이 커밋의 첫 실행인데 태그가 이미 있으면 누군가 먼저 올린 것이므로 그 이미지를 믿지 않고 멈춘다.
-          # 재실행(같은 run의 2번째 이상 시도)일 때만 앞선 시도가 올린 이미지를 그대로 쓴다.
-          if out=$(aws ecr describe-images --repository-name "$ECR_REPO" --image-ids imageTag="$GITHUB_SHA" 2>&1); then
-            if [ "$GITHUB_RUN_ATTEMPT" = "1" ]; then
-              echo "중단: 이 실행이 올리지 않은 $GITHUB_SHA 태그가 이미 있다"
-              exit 1
-            fi
-            echo "앞선 시도가 push한 이미지 — 건너뜀"
-            exit 0
-          fi
-          case "$out" in *ImageNotFoundException*) ;; *) echo "$out"; exit 1 ;; esac
           docker load -i "$RUNNER_TEMP/image.tar"
+          local_id=$(docker image inspect --format '{{.Id}}' "$ECR_REGISTRY/$ECR_REPO:$GITHUB_SHA")
+          [ "$local_id" = "$EXPECTED_ID" ] || { echo "중단: 받은 이미지($local_id)가 빌드·스캔한 이미지($EXPECTED_ID)와 다르다"; exit 1; }
+
+          # 불변 태그. 같은 SHA 태그가 이미 있으면 내용이 이 이미지와 같을 때만 그대로 쓴다(실패한 job만 재실행한 경우).
+          # 다르면 다른 누군가 먼저 올렸거나 전체를 다시 빌드한 것이다 — 그 이미지를 믿지 않고 멈춘다.
+          if out=$(aws ecr batch-get-image --repository-name "$ECR_REPO" --image-ids imageTag="$GITHUB_SHA" \
+            --query 'images[0].imageManifest' --output text 2>&1); then
+            if [ "$out" != "None" ]; then
+              remote_id=$(printf '%s' "$out" | jq -r '.config.digest // empty')
+              [ "$remote_id" = "$local_id" ] || { echo "중단: ECR의 $GITHUB_SHA 태그가 이 빌드와 다른 이미지다 — 실패한 job만 재실행하거나 새 커밋으로 배포"; exit 1; }
+              echo "이미 push된 같은 이미지 — 건너뜀"
+              exit 0
+            fi
+          else
+            echo "$out"
+            exit 1
+          fi
           aws ecr get-login-password | docker login --username AWS --password-stdin "$ECR_REGISTRY"
           docker push "$ECR_REGISTRY/$ECR_REPO:$GITHUB_SHA"
 
