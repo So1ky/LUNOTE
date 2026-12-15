@@ -16,9 +16,10 @@ locals {
       "awslogs-group"         = group
       "awslogs-region"        = local.region
       "awslogs-stream-prefix" = "ecs"
-      # CloudWatch가 느려져도 앱의 stdout 쓰기가 막히지 않게 한다(버퍼가 차면 로그를 버린다)
+      # CloudWatch가 느려져도 앱의 stdout 쓰기가 막히지 않게 한다. 대신 버퍼가 차면 로그를 버리므로 버퍼를 넉넉히 둔다
+      # (API 로그 한 줄 ≈ 0.5KB → 3만 줄 분량). 결제 불일치는 로그 외에 Sentry·관리자 알림으로도 남는다.
       "mode"            = "non-blocking"
-      "max-buffer-size" = "4m"
+      "max-buffer-size" = "16m"
     }
   } }
 
