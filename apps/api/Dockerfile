@@ -38,6 +38,8 @@ COPY --from=build /app/prisma ./prisma
 # Prisma 7: migrate CLI가 datasource.url을 이 파일에서 읽는다 (없으면 migrate deploy 실패)
 COPY --from=build /app/prisma.config.ts ./
 COPY --from=build /app/package.json ./
+# RDS CA 번들 — ECS에서는 NODE_EXTRA_CA_CERTS가 이 경로를 가리킨다(k8s는 같은 경로에 ConfigMap을 마운트해 덮는다)
+COPY certs/rds-ca-ap-northeast-2.crt /etc/rds-ca/rds-ca-ap-northeast-2.crt
 
 EXPOSE 3000
 CMD ["node", "dist/src/main.js"]
