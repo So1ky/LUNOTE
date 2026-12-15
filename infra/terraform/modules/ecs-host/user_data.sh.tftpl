@@ -4,7 +4,7 @@ set -eu
 cat >> /etc/ecs/ecs.config <<'EOF'
 ECS_CLUSTER=${cluster}
 ECS_ENABLE_TASK_IAM_ROLE=true
-ECS_ENABLE_TASK_IAM_ROLE_NETWORK_HOST=true
+ECS_RESERVED_MEMORY=256
 EOF
 
 # 컨테이너가 쓰는 호스트 볼륨: Caddy 인증서, Tailscale 기기 상태
@@ -18,7 +18,7 @@ Description=Weekly security updates
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/dnf -y upgrade --security --releasever=latest --exclude=docker* --exclude=containerd* --exclude=ecs-init* --exclude=runc*
+ExecStart=/usr/bin/dnf -y upgrade --security --releasever=latest --exclude=docker* --exclude=containerd* --exclude=ecs-init* --exclude=runc* --exclude=kernel*
 EOF
 cat > /etc/systemd/system/security-update.timer <<'EOF'
 [Unit]

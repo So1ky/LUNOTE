@@ -45,6 +45,12 @@ data "aws_iam_policy_document" "api_assume" {
       variable = "aws:SourceAccount"
       values   = [data.aws_caller_identity.current.account_id]
     }
+
+    condition {
+      test     = "ArnLike"
+      variable = "aws:SourceArn"
+      values   = ["arn:aws:ecs:ap-northeast-2:${data.aws_caller_identity.current.account_id}:*"]
+    }
   }
 }
 

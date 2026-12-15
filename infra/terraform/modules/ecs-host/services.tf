@@ -16,13 +16,17 @@ locals {
       "awslogs-group"         = group
       "awslogs-region"        = local.region
       "awslogs-stream-prefix" = "ecs"
+      # CloudWatch가 느려져도 앱의 stdout 쓰기가 막히지 않게 한다(버퍼가 차면 로그를 버린다)
+      "mode"            = "non-blocking"
+      "max-buffer-size" = "4m"
     }
   } }
 
-  # k8s securityContext와 같은 조건: 권한 상승 없음, capability 전부 제거
+  # k8s securityContext와 같은 조건: capability 전부 제거(여기) + 권한 상승 없음(no_new_privileges)
   hardened = {
     capabilities = { drop = ["ALL"] }
   }
+  no_new_privileges = ["no-new-privileges"]
 }
 
 # --- API (staging·prod) ---
@@ -38,9 +42,10 @@ resource "aws_ecs_task_definition" "api" {
   container_definitions = jsonencode(concat(
     [{
       name                   = "api"
-      image                  = each.key == "prod" ? var.images.api_prod : var.images.api_staging
+      image                  = each.value.image
       essential              = true
       user                   = "1000:1000"
+      dockerSecurityOptions  = local.no_new_privileges
       readonlyRootFilesystem = true
       memory                 = each.value.memory
       memoryReservation      = each.value.memory_reservation
@@ -82,6 +87,7 @@ resource "aws_ecs_task_definition" "api" {
       image                  = "redis:7.4-alpine@sha256:858f009f9709ce576febc734aa78b8f6d624b82571f9ddb6bda4377c833b3499"
       essential              = true
       user                   = "999:999"
+      dockerSecurityOptions  = local.no_new_privileges
       readonlyRootFilesystem = true
       memory                 = 96
       command                = ["--save", "", "--appendonly", "no", "--maxmemory", "64mb", "--maxmemory-policy", "noeviction"]
@@ -130,7 +136,7 @@ resource "aws_ecs_service" "api" {
 
 resource "aws_ecs_task_definition" "caddy" {
   family             = "${var.name}-caddy"
-  network_mode       = "host"
+  network_mode       = "bridge" # host로 띄우면 IMDS에 닿는다(main.tf 인스턴스 역할 주석)
   task_role_arn      = aws_iam_role.caddy.arn
   execution_role_arn = aws_iam_role.execution["caddy"].arn
 
@@ -157,7 +163,8 @@ resource "aws_ecs_task_definition" "caddy" {
     mountPoints = [{ sourceVolume = "caddy-data", containerPath = "/data" }]
 
     linuxParameters = {
-      tmpfs = [{ containerPath = "/config", size = 8 }]
+      capabilities = { drop = ["ALL"], add = ["NET_BIND_SERVICE"] }
+      tmpfs        = [{ containerPath = "/config", size = 8 }]
     }
 
     logConfiguration = local.log_options["caddy"]
@@ -209,6 +216,7 @@ resource "aws_ecs_task_definition" "admin_web" {
       image                  = var.images.admin_web
       essential              = true
       user                   = "1000:1000"
+      dockerSecurityOptions  = local.no_new_privileges
       readonlyRootFilesystem = true
       memory                 = 64
 

@@ -7,9 +7,14 @@ module "ecr_caddy" {
   repository_name = "lunote/caddy"
 }
 
-locals {
-  ecr_registry = "${data.aws_caller_identity.current.account_id}.dkr.ecr.ap-northeast-2.amazonaws.com"
+# 관리자 웹 Tailscale 컨테이너 전용 OAuth 클라이언트(client_secret). 범위는 auth_keys, 태그는 tag:admin-web만.
+# Operator용 클라이언트(lunote/shared/tailscale)는 tag:k8s 기기(관리 UI)도 만들 수 있어 컨테이너에 넣지 않는다.
+# 그릇만 Terraform으로 만들고 값은 CLI로 넣는다.
+resource "aws_secretsmanager_secret" "tailscale_admin_web" {
+  name = "lunote/shared/tailscale-admin-web"
+}
 
+locals {
   # 태스크 정의 골격에 넣는 이미지 태그(git SHA). API는 배포 파이프라인이 새 리비전으로 태그만 바꾸므로
   # 여기 값은 "처음 띄울 때의 태그"다. RDS CA가 들어간 이미지(apps/api/Dockerfile)여야 DB에 붙는다.
   ecs_image_tags = {
@@ -67,14 +72,13 @@ module "ecs_host" {
   acme_hostnames = ["api.${local.domain}", "api-staging.${local.domain}"]
 
   images = {
-    caddy       = "${module.ecr_caddy.repository_url}:${local.ecs_image_tags.caddy}"
-    admin_web   = "${module.ecr_admin_web.repository_url}:${local.ecs_image_tags.admin_web}"
-    api_staging = "${module.ecr.repository_url}:${local.ecs_image_tags.api_staging}"
-    api_prod    = "${module.ecr.repository_url}:${local.ecs_image_tags.api_prod}"
+    caddy     = "${module.ecr_caddy.repository_url}:${local.ecs_image_tags.caddy}"
+    admin_web = "${module.ecr_admin_web.repository_url}:${local.ecs_image_tags.admin_web}"
   }
 
   api = {
     staging = {
+      image              = "${module.ecr.repository_url}:${local.ecs_image_tags.api_staging}"
       host_port          = 3001
       desired_count      = 1
       memory             = 384
@@ -96,6 +100,7 @@ module "ecs_host" {
     }
 
     prod = {
+      image              = "${module.ecr.repository_url}:${local.ecs_image_tags.api_prod}"
       host_port          = 3000
       desired_count      = 0 # prod 기동은 알람 이전과 함께 다음 단계에서 올린다
       memory             = 512
@@ -117,7 +122,7 @@ module "ecs_host" {
   }
 
   tailscale = {
-    secret_arn = aws_secretsmanager_secret.tailscale.arn
+    secret_arn = aws_secretsmanager_secret.tailscale_admin_web.arn
     # EKS 쪽 프록시가 `admin`을 쓰는 동안은 임시 이름 — 관리자 웹 이전 때 `admin`으로 바꾼다
     hostname = "admin-ecs"
     tag      = "tag:admin-web"

@@ -68,7 +68,8 @@ data "aws_iam_policy_document" "host_assume" {
 }
 
 # 인스턴스 역할에는 ECS 에이전트와 SSM 권한만 둔다 — 앱 권한은 태스크 역할로 준다.
-# IMDS hop limit 1이라 브리지 네트워크의 컨테이너는 이 역할을 받을 수 없다.
+# IMDS hop limit 1이라 브리지 네트워크의 컨테이너는 이 역할을 받을 수 없다 — 그래서 모든 태스크를 bridge로 띄운다
+# (host 네트워크 컨테이너는 IMDS에 닿아 이 역할로 같은 호스트의 다른 태스크 자격 증명까지 얻을 수 있다).
 resource "aws_iam_role" "host" {
   name               = "${var.name}-ecs-host"
   assume_role_policy = data.aws_iam_policy_document.host_assume.json

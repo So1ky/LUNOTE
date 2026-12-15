@@ -12,12 +12,20 @@ data "aws_iam_policy_document" "tasks_assume" {
       variable = "aws:SourceAccount"
       values   = [local.account_id]
     }
+
+    condition {
+      test     = "ArnLike"
+      variable = "aws:SourceArn"
+      values   = ["arn:aws:ecs:${local.region}:${local.account_id}:*"]
+    }
   }
 }
 
 # --- 실행 역할: 이미지 pull·로그 쓰기·시크릿 주입 ---
-# 시크릿을 읽는 주체가 실행 역할이므로 환경별로 나눈다 — staging 태스크 정의로는 prod 시크릿을 넣을 수 없다
-# (EKS에서 lunote-eso-{staging,prod}가 하던 분리와 같다).
+# 시크릿을 읽는 주체가 실행 역할이므로 환경별로 나눈다(EKS에서 lunote-eso-{staging,prod}가 하던 분리와 같다).
+# 이 분리는 "누가 어느 역할을 태스크 정의에 넣을 수 있는가"(iam:PassRole)로 완성된다 — 신뢰 정책만으로는
+# staging 태스크 정의가 prod 역할을 지정하는 것을 막지 못한다. 배포 역할을 환경별로 나누고 PassRole을
+# 자기 환경 역할로만 좁힌다(배포 파이프라인 단계).
 
 locals {
   execution_secret_arns = merge(

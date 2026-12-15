@@ -32,18 +32,17 @@ variable "acme_hostnames" {
 }
 
 variable "images" {
-  description = "태스크 정의 골격에 넣는 이미지(전체 URI, 태그 = git SHA). API는 이후 CI가 새 리비전으로 태그만 바꾼다"
+  description = "태스크 정의에 넣는 이미지(전체 URI, 태그 = git SHA)"
   type = object({
-    caddy       = string
-    admin_web   = string
-    api_staging = string
-    api_prod    = string
+    caddy     = string
+    admin_web = string
   })
 }
 
 variable "api" {
   description = "환경별 API 태스크 설정"
   type = map(object({
+    image              = string # 처음 띄울 때의 이미지 — 이후 CI가 새 리비전으로 태그만 바꾼다
     host_port          = number
     desired_count      = number
     memory             = number # 하드 한도(MiB)
