@@ -10,10 +10,6 @@ resource "aws_secretsmanager_secret" "grafana_db" {
   name = "lunote/shared/grafana-db" # username, password — RDS 읽기 전용 사용자 grafana_ro (psql로 생성)
 }
 
-resource "aws_secretsmanager_secret" "alertmanager" {
-  name = "lunote/shared/alertmanager" # webhook-url — 디스코드 채널 웹훅
-}
-
 resource "aws_secretsmanager_secret" "tailscale" {
   name = "lunote/shared/tailscale" # client_id, client_secret — Operator OAuth 클라이언트(tag:k8s-operator)
 }

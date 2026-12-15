@@ -102,7 +102,7 @@ module "ecs_host" {
     prod = {
       image              = "${module.ecr.repository_url}:${local.ecs_image_tags.api_prod}"
       host_port          = 3000
-      desired_count      = 0 # prod 기동은 알람 이전과 함께 다음 단계에서 올린다
+      desired_count      = 1
       memory             = 512
       memory_reservation = 256
       log_retention_days = 30
