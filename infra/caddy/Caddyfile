@@ -17,7 +17,12 @@
 # (k8s readinessProbe와 같은 동작).
 (api) {
 	tls {
-		dns route53
+		# Route53의 모든 네임서버에 검증 레코드가 반영될 때까지 기다린 뒤 검증을 요청한다.
+		# 기본값(기다리지 않음)이면 Let's Encrypt가 반영 전 서버를 조회해 NXDOMAIN으로 실패한다(2026-12-15 실측).
+		dns route53 {
+			wait_for_route53_sync true
+			route53_max_wait 2m
+		}
 	}
 	reverse_proxy 172.17.0.1:{args[0]} {
 		lb_try_duration 30s
