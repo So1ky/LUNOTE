@@ -20,8 +20,8 @@ locals {
   ecs_image_tags = {
     caddy       = "537a0d58df01" # scripts/caddy-release.sh가 push한 태그
     admin_web   = "1371a1f513ec"
-    api_staging = "CHANGEME" # RDS CA가 들어간 첫 이미지
-    api_prod    = "CHANGEME"
+    api_staging = "5330e8485dea" # RDS CA가 들어간 첫 이미지
+    api_prod    = "5330e8485dea"
   }
 
   # k8s ConfigMap api-config에서 옮긴 값(비밀 아님). 달라진 것: 트레이스 내보내기를 끈다(Tempo 폐기).
