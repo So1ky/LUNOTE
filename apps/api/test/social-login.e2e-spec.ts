@@ -171,6 +171,19 @@ describe('Social login (e2e)', () => {
       google(fakeToken(sub, `${sub}@gmail.test`)),
     ]);
     expect([a.status, b.status]).toEqual([200, 200]);
+
+    // 위 두 요청은 타이밍에 따라 아래 경로를 지나기도 하고 안 지나기도 한다(CI에서 간헐 실패했다). 순서를 고정해 한 번 더 본다:
+    // 늦은 요청의 첫 조회가 앞선 요청의 커밋보다 먼저 실행돼 "없음"을 본 뒤, 이메일 중복 확인에서 방금 생긴 자기 계정을 만난다.
+    // (/auth/google은 분당 10회 제한이라 이 스위트에서 요청을 더 늘릴 수 없어 같은 테스트에 둔다)
+    const spy = jest
+      .spyOn(prisma.user, 'findFirst')
+      .mockResolvedValueOnce(null);
+    try {
+      await google(fakeToken(sub, `${sub}@gmail.test`)).expect(200);
+    } finally {
+      spy.mockRestore();
+    }
+
     expect(
       await prisma.user.count({
         where: { provider: AuthProvider.GOOGLE, providerId: sub },
