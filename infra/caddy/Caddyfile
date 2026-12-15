@@ -17,13 +17,11 @@
 # (k8s readinessProbe와 같은 동작).
 (api) {
 	tls {
-		# Route53의 모든 네임서버에 검증 레코드가 반영될 때까지 기다린 뒤 검증을 요청한다.
-		# 기본값(기다리지 않음)이면 Let's Encrypt가 반영 전 서버를 조회해 NXDOMAIN으로 실패한다(2026-12-15 실측).
-		dns route53 {
-			wait_for_route53_sync true
-			# 반영 완료(INSYNC) 표시까지 90초를 넘긴 적이 있다(2026-12-15 실측, 2m 설정으로 두 번 시간 초과)
-			route53_max_wait 5m
-		}
+		dns route53
+		# 검증 레코드를 쓴 뒤 60초 기다렸다가 검증을 요청한다. 기다리지 않으면 Let's Encrypt가 아직 반영되지 않은
+		# 네임서버를 조회해 NXDOMAIN으로 실패한다. 플러그인의 반영 대기(wait_for_route53_sync)는 쓰지 않는다 —
+		# 변경이 INSYNC가 된 뒤에도 5분 동안 감지하지 못하고 시간 초과로 끝났다(2026-12-15 실측).
+		propagation_delay 60s
 	}
 	reverse_proxy 172.17.0.1:{args[0]} {
 		lb_try_duration 30s
