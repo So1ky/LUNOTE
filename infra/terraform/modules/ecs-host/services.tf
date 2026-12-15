@@ -24,8 +24,9 @@ locals {
   } }
 
   # k8s securityContext와 같은 조건: capability 전부 제거(여기) + 권한 상승 없음(no_new_privileges)
+  # add = []를 명시한다 — ECS가 빈 배열로 돌려줘서, 빼면 plan마다 태스크 정의가 교체로 뜬다
   hardened = {
-    capabilities = { drop = ["ALL"] }
+    capabilities = { add = [], drop = ["ALL"] }
   }
   no_new_privileges = ["no-new-privileges"]
 }
@@ -142,8 +143,9 @@ resource "aws_ecs_task_definition" "caddy" {
   execution_role_arn = aws_iam_role.execution["caddy"].arn
 
   volume {
-    name      = "caddy-data"
-    host_path = "/var/lib/caddy"
+    name                = "caddy-data"
+    host_path           = "/var/lib/caddy"
+    configure_at_launch = false # 명시하지 않으면 plan마다 교체로 뜬다
   }
 
   container_definitions = jsonencode([{
@@ -207,8 +209,9 @@ resource "aws_ecs_task_definition" "admin_web" {
   execution_role_arn = aws_iam_role.execution["admin-web"].arn
 
   volume {
-    name      = "tailscale-state"
-    host_path = "/var/lib/tailscale"
+    name                = "tailscale-state"
+    host_path           = "/var/lib/tailscale"
+    configure_at_launch = false # 명시하지 않으면 plan마다 교체로 뜬다
   }
 
   container_definitions = jsonencode([

@@ -6,3 +6,5 @@ RUN xcaddy build --with github.com/caddy-dns/route53@v1.6.3
 FROM caddy:2.11.9-alpine
 COPY --from=build /usr/bin/caddy /usr/bin/caddy
 COPY Caddyfile /etc/caddy/Caddyfile
+# 잘못된 설정이 이미지로 나가지 않게 빌드에서 검증한다(admin API가 꺼져 있어 배포 후에는 고칠 수 없다)
+RUN AWS_REGION=ap-northeast-2 caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
