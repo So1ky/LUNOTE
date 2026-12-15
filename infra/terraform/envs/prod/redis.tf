@@ -24,5 +24,7 @@ resource "aws_secretsmanager_secret_version" "redis" {
   secret_id = aws_secretsmanager_secret.redis.id
   secret_string = jsonencode({
     REDIS_URL = "rediss://default:${random_password.redis_auth.result}@${module.redis.endpoint}:6379"
+    # ECS 태스크 정의는 시크릿 값을 가공할 수 없어, 논리 DB 번호(/0)까지 붙인 값을 따로 둔다
+    REDIS_URL_DB0 = "rediss://default:${random_password.redis_auth.result}@${module.redis.endpoint}:6379/0"
   })
 }

@@ -30,6 +30,28 @@ data "aws_iam_policy_document" "api_assume" {
       values   = ["sts.amazonaws.com"]
     }
   }
+
+  # ECS 태스크 역할로도 쓴다 — EKS 철거 전까지 두 신뢰를 함께 둔다 (ARCHITECTURE §12 'EKS → ECS 전환')
+  statement {
+    actions = ["sts:AssumeRole"]
+
+    principals {
+      type        = "Service"
+      identifiers = ["ecs-tasks.amazonaws.com"]
+    }
+
+    condition {
+      test     = "StringEquals"
+      variable = "aws:SourceAccount"
+      values   = [data.aws_caller_identity.current.account_id]
+    }
+
+    condition {
+      test     = "ArnLike"
+      variable = "aws:SourceArn"
+      values   = ["arn:aws:ecs:ap-northeast-2:${data.aws_caller_identity.current.account_id}:*"]
+    }
+  }
 }
 
 data "aws_iam_policy_document" "api_s3" {

@@ -72,3 +72,11 @@ output "api_role_arns" {
 output "api_certificate_arn" {
   value = aws_acm_certificate_validation.api.certificate_arn
 }
+
+output "ecs_cluster_name" {
+  value = module.ecs_host.cluster_name
+}
+
+output "ecs_host_public_ip" {
+  value = module.ecs_host.public_ip
+}
