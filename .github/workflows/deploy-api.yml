@@ -1,0 +1,191 @@
+name: API 배포
+
+# develop에 머지되면 테스트 → 이미지 빌드·스캔 → ECR → ECS staging 배포.
+# prod는 수동 실행(SHA 입력) + environment `prod` 승인으로만 올린다 (docs/ARCHITECTURE.md §12 'EKS → ECS 전환').
+# AWS 인증은 OIDC — 저장소에 키를 두지 않는다. 역할의 신뢰 조건은 infra/terraform/envs/prod/github-oidc.tf.
+on:
+  push:
+    branches: [develop]
+    paths:
+      - apps/api/**
+      - scripts/ecs-deploy.sh
+      - .github/workflows/deploy-api.yml
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: prod에 올릴 커밋 SHA(40자). staging에 배포된 적이 있어야 한다
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+# 배포는 겹치지 않게 순서대로 — 진행 중인 배포를 취소하지 않는다(마이그레이션 도중 끊기지 않게)
+concurrency:
+  group: deploy-api-${{ github.event_name }}
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: ap-northeast-2
+  ECR_REGISTRY: 695019457880.dkr.ecr.ap-northeast-2.amazonaws.com
+  ECR_REPO: lunote/api
+  AWS_ACCOUNT_ID: "695019457880"
+
+# 서드파티 액션은 커밋 SHA로 고정한다 (태그는 변조될 수 있다). 컨테이너 이미지는 다이제스트로 고정한다.
+jobs:
+  test:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: apps/api
+    services:
+      postgres:
+        image: postgres:16-alpine@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea
+        env:
+          POSTGRES_USER: lunote
+          POSTGRES_PASSWORD: lunote_ci
+          POSTGRES_DB: lunote
+        ports: ["5432:5432"]
+      redis:
+        image: redis:7-alpine@sha256:858f009f9709ce576febc734aa78b8f6d624b82571f9ddb6bda4377c833b3499
+        ports: ["6379:6379"]
+      s3mock:
+        image: adobe/s3mock:5.2.3@sha256:ab01a6946750f451ca215a47e91030695b260e4003b8a5a6201d25029b8fca92
+        env:
+          COM_ADOBE_TESTING_S3MOCK_STORE_INITIAL_BUCKETS: lunote-attachments
+        ports: ["9090:9090"]
+      mailpit:
+        image: axllent/mailpit:v1.31.4@sha256:b68349e3a014b90c5610bfb26b2ae36f3892d7b8cf25ee140c6c71c98d2fcf48
+        ports: ["1025:1025", "8025:8025"]
+    # 테스트 전용 더미 값 (실제 시크릿 아님) — ci/api-build-pod.yaml과 같다
+    env:
+      DATABASE_URL: postgresql://lunote:lunote_ci@localhost:5432/lunote?schema=public
+      REDIS_URL: redis://localhost:6379
+      JWT_SECRET: ci-dummy-jwt-value
+      S3_ENDPOINT: http://localhost:9090
+      S3_REGION: us-east-1
+      S3_BUCKET: lunote-attachments
+      S3_ACCESS_KEY: lunote
+      S3_SECRET_KEY: ci-dummy
+      SMTP_HOST: localhost
+      SMTP_PORT: "1025"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/api/package-lock.json
+      - run: npm ci
+      - run: npx prisma generate
+      # package.json의 lint는 --fix가 붙어 있어 CI에서는 검사만 한다
+      - run: npx eslint "{src,apps,libs,test}/**/*.ts"
+      - run: npm test
+      - name: e2e
+        run: |
+          for port in 5432 6379 9090 1025 8025; do
+            n=0
+            until nc -z localhost "$port"; do
+              n=$((n + 1))
+              [ "$n" -lt 120 ] || { echo "서비스 컨테이너 포트 $port 대기 시간 초과"; exit 1; }
+              sleep 1
+            done
+          done
+          npx prisma migrate deploy
+          # 스위트마다 앱 기동 + argon2 가입을 하므로 병렬·기본 5초 제한에서는 타임아웃이 난다
+          npx jest --config ./test/jest-e2e.json --runInBand --testTimeout=30000
+      # 경고만 — 차단 게이트는 Trivy
+      - name: npm audit
+        continue-on-error: true
+        run: npm audit --omit=dev --audit-level=high
+
+  build:
+    needs: test
+    runs-on: ubuntu-24.04-arm # 운영 호스트가 arm64(t4g)
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: 이미지 빌드
+        run: docker build -t "$ECR_REGISTRY/$ECR_REPO:$GITHUB_SHA" apps/api
+      # 스캔한 이미지 = 올리는 이미지. 기준은 Jenkins와 같다(HIGH·CRITICAL, 수정본이 있는 것만)
+      - name: Trivy 스캔
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+            aquasec/trivy:0.75.0@sha256:af6acf9a6b85dfe389a1941505c0ce9efef52a4719635e1a962f022a3d855daa \
+            image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 \
+            "$ECR_REGISTRY/$ECR_REPO:$GITHUB_SHA"
+      # 외부 코드(npm 의존성, Dockerfile)가 도는 빌드·스캔이 끝난 뒤에 자격 증명을 받는다
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: arn:aws:iam::${{ env.AWS_ACCOUNT_ID }}:role/lunote-gha-staging
+          aws-region: ${{ env.AWS_REGION }}
+      - name: ECR push
+        run: |
+          # 불변 태그 — 같은 커밋을 다시 돌리면(재실행) 이미 있는 이미지를 그대로 쓴다
+          if aws ecr describe-images --repository-name "$ECR_REPO" --image-ids imageTag="$GITHUB_SHA" >/dev/null 2>&1; then
+            echo "이미 push된 커밋 — 건너뜀"
+            exit 0
+          fi
+          aws ecr get-login-password | docker login --username AWS --password-stdin "$ECR_REGISTRY"
+          docker push "$ECR_REGISTRY/$ECR_REPO:$GITHUB_SHA"
+
+  staging:
+    needs: build
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: arn:aws:iam::${{ env.AWS_ACCOUNT_ID }}:role/lunote-gha-staging
+          aws-region: ${{ env.AWS_REGION }}
+      - run: sh scripts/ecs-deploy.sh staging "$GITHUB_SHA"
+
+  prod:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    environment: prod # 승인 필수 + develop만 배포 가능 — prod 역할의 신뢰 조건이 이 environment다
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      SHA: ${{ inputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: 입력 확인
+        run: |
+          printf '%s' "$SHA" | grep -Eq '^[0-9a-f]{40}$' || { echo "SHA는 소문자 16진수 40자여야 한다"; exit 1; }
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: arn:aws:iam::${{ env.AWS_ACCOUNT_ID }}:role/lunote-gha-prod
+          aws-region: ${{ env.AWS_REGION }}
+      # staging이 실제로 돌린 이미지만 승격한다 — staging 태스크 정의 리비전 중에 이 이미지가 있어야 한다
+      - name: staging 배포 이력 확인
+        run: |
+          found=no
+          for arn in $(aws ecs list-task-definitions --family-prefix lunote-api-staging --sort DESC --max-items 30 \
+            --query 'taskDefinitionArns[]' --output text); do
+            case "$arn" in *lunote-api-staging-migrate:*) continue ;; esac
+            image=$(aws ecs describe-task-definition --task-definition "$arn" \
+              --query 'taskDefinition.containerDefinitions[?name==`api`]|[0].image' --output text)
+            if [ "$image" = "$ECR_REGISTRY/$ECR_REPO:$SHA" ]; then found=yes; break; fi
+          done
+          [ "$found" = yes ] || { echo "staging에 배포된 적 없는 SHA: $SHA"; exit 1; }
+      - run: sh scripts/ecs-deploy.sh prod "$SHA"

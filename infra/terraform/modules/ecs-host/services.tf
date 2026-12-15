@@ -110,6 +110,41 @@ resource "aws_ecs_task_definition" "api" {
   ))
 }
 
+# --- DB 마이그레이션 (배포 때 일회성으로 실행) ---
+# API 태스크 정의를 그대로 쓰지 않는 이유: 호스트 포트가 고정이라, 서비스가 떠 있는 동안 같은 정의로
+# 태스크를 하나 더 띄우면 포트 충돌로 배치되지 않는다. 포트와 Redis 없이 prisma만 실행한다
+# (환경 변수는 k8s Job과 같다: DATABASE_URL, HOME). 이미지 태그는 API와 함께 CI가 새 리비전으로 바꾼다.
+resource "aws_ecs_task_definition" "api_migrate" {
+  for_each = var.api
+
+  family             = "${var.name}-api-${each.key}-migrate"
+  network_mode       = "bridge"
+  execution_role_arn = aws_iam_role.execution["api-${each.key}"].arn
+
+  container_definitions = jsonencode([{
+    name                   = "migrate"
+    image                  = each.value.image
+    essential              = true
+    user                   = "1000:1000"
+    dockerSecurityOptions  = local.no_new_privileges
+    readonlyRootFilesystem = true
+    memory                 = 512
+    memoryReservation      = 128
+    command                = ["node_modules/.bin/prisma", "migrate", "deploy"]
+
+    linuxParameters = merge(local.hardened, {
+      tmpfs = [{ containerPath = "/tmp", size = 64 }]
+    })
+
+    environment = [{ name = "HOME", value = "/tmp" }]
+    secrets     = [{ name = "DATABASE_URL", valueFrom = "${each.value.app_secret_arn}:DATABASE_URL::" }]
+
+    logConfiguration = merge(local.log_options["api-${each.key}"], {
+      options = merge(local.log_options["api-${each.key}"].options, { "awslogs-stream-prefix" = "migrate" })
+    })
+  }])
+}
+
 resource "aws_ecs_service" "api" {
   for_each = var.api
 
