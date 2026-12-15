@@ -327,7 +327,14 @@ export class AuthService {
     if (termsAccepted !== true) {
       throw new BadRequestException('TERMS_NOT_ACCEPTED');
     }
-    await this.assertEmailAvailable(identity.email);
+    try {
+      await this.assertEmailAvailable(identity.email);
+    } catch (e) {
+      // 같은 소셜 계정의 동시 가입 — 위 조회 뒤에 다른 요청이 먼저 커밋했으면 이메일의 주인이 바로 이 계정이다
+      const winner = await this.findSocialUser(provider, identity.providerId);
+      if (winner) return this.issueTokens(winner.id, winner.role);
+      throw e;
+    }
 
     try {
       const user = await this.prisma.user.create({
