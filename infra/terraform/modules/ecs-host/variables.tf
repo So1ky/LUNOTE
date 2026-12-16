@@ -66,3 +66,9 @@ variable "tailscale" {
     tag        = string
   })
 }
+
+variable "stopped" {
+  description = "true면 호스트 인스턴스를 정지한다(정지 모드). 디스크·Elastic IP·서비스 정의는 남는다"
+  type        = bool
+  default     = false
+}

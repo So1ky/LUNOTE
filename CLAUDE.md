@@ -10,6 +10,9 @@
 NestJS + Prisma + PostgreSQL, Redis/BullMQ, Passport / Expo RN /
 ECS(EC2 한 대) + Terraform + GitHub Actions + CloudWatch·Sentry / PortOne
 
+**지금은 정지 모드다(2026-12-16~).** 비용 절감을 위해 RDS·ElastiCache를 지우고 ECS 호스트를 정지해 뒀다 —
+API·staging·관리자 웹이 전부 내려가 있다. 켜는 절차는 ARCHITECTURE.md §12 '정지 모드'(`paused = false`로 apply).
+
 **배포 환경은 staging(`api-staging.lunoteapp.com`)과 prod(`api.lunoteapp.com`)다.**
 구축 순서는 배포 마스터 체크리스트
 (`docs/superpowers/plans/` — 로컬 전용, git 추적 제외).

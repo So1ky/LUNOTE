@@ -21,3 +21,21 @@ variable "alert_email" {
   type        = string
   default     = null
 }
+
+variable "paused" {
+  description = "정지 모드(ARCHITECTURE §12) — true면 RDS·ElastiCache를 지우고(RDS는 스냅샷을 남긴다) ECS 호스트를 정지한다. 서비스 전체가 내려간다"
+  type        = bool
+  default     = true
+}
+
+variable "rds_deletion_protection" {
+  description = "RDS 삭제 보호 — 정지 모드로 내리기 직전에만 -var로 false를 준다(보호가 켜진 인스턴스는 지울 수 없다)"
+  type        = bool
+  default     = true
+}
+
+variable "rds_snapshot_name" {
+  description = "내릴 때 남기는 RDS 최종 스냅샷 이름이자 올릴 때 복원하는 스냅샷. 다시 내릴 때는 새 이름으로 바꾼다(같은 이름으로는 못 만든다)"
+  type        = string
+  default     = "lunote-paused-20261216"
+}

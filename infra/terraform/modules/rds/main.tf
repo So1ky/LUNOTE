@@ -22,9 +22,12 @@ resource "aws_vpc_security_group_ingress_rule" "postgres" {
 }
 
 resource "aws_db_instance" "this" {
-  identifier     = var.name
-  engine         = "postgres"
-  engine_version = var.engine_version
+  identifier = var.name
+  engine     = "postgres"
+  # 스냅샷에서 복원할 때는 버전을 넘기지 않는다(스냅샷의 버전을 따른다). 넘기면 provider가 복원 직후 Modify에
+  # 메이저만 적힌 EngineVersion("17")을 실어 보내는데, 거부되면 같은 Modify의 나머지 설정까지 적용되지 않고 리소스가 tainted로 남는다.
+  # 메이저 업그레이드를 할 때는 snapshot_name을 비워야 engine_version이 적용된다.
+  engine_version = var.snapshot_name == null ? var.engine_version : null
   instance_class = var.instance_class
 
   multi_az          = var.multi_az
@@ -51,7 +54,14 @@ resource "aws_db_instance" "this" {
   maintenance_window      = "sun:18:30-sun:19:30" # KST 월요일 03:30-04:30
 
   auto_minor_version_upgrade = true
-  deletion_protection        = true
+  deletion_protection        = var.deletion_protection
   skip_final_snapshot        = false
-  final_snapshot_identifier  = "${var.name}-final"
+  final_snapshot_identifier  = coalesce(var.snapshot_name, "${var.name}-final")
+
+  # 스냅샷에서 만들 때만 쓰인다. 만든 뒤에 값이 바뀌어도 인스턴스를 교체하지 않는다
+  snapshot_identifier = var.snapshot_name
+
+  lifecycle {
+    ignore_changes = [snapshot_identifier]
+  }
 }

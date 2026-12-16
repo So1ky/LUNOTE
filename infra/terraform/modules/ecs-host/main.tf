@@ -119,6 +119,13 @@ resource "aws_instance" "host" {
   tags = { Name = "${var.name}-ecs-host" }
 }
 
+# 정지 모드(ARCHITECTURE §12) — 인스턴스를 지우지 않고 멈춘다. 루트 디스크의 인증서·Tailscale 상태가 남아
+# 다시 켜면 같은 이름·같은 주소로 돌아온다. 켜지면 ECS 에이전트가 다시 등록하고 서비스가 태스크를 띄운다.
+resource "aws_ec2_instance_state" "host" {
+  instance_id = aws_instance.host.id
+  state       = var.stopped ? "stopped" : "running"
+}
+
 resource "aws_eip" "host" {
   domain = "vpc"
   tags   = { Name = "${var.name}-ecs-host" }
