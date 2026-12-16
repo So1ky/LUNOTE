@@ -9,8 +9,8 @@
 
 - **Backend**: NestJS · Prisma · PostgreSQL · Redis/BullMQ
 - **Mobile**: React Native (Expo)
-- **Infra**: AWS EKS (Karpenter/Spot) · Terraform · Jenkins + ArgoCD (GitOps)
-- **Observability**: Prometheus · Grafana · Loki
+- **Infra**: AWS ECS (EC2 한 대) · Terraform · GitHub Actions
+- **Observability**: CloudWatch Logs·알람 · Sentry
 - **Payment**: PortOne
 
 ## 디렉토리 구조
@@ -21,7 +21,7 @@ apps/
   mobile/      # Expo React Native 앱
 infra/
   terraform/   # IaC — envs/prod, modules/
-  k8s/         # K8s 매니페스트 (ArgoCD GitOps 소스)
+  caddy/       # API 앞단 Caddy 이미지(TLS·프록시)
 docs/          # 아키텍처, 의사결정 기록
 design/        # Figma에서 export한 와이어프레임
 ```
@@ -30,10 +30,10 @@ design/        # Figma에서 export한 와이어프레임
 
 | 브랜치 | 역할 |
 |---|---|
-| `develop` | 통합 브랜치이자 **배포 기준**. feature 브랜치들이 모이는 곳. staging은 CI가 자동 배포, prod는 승격 PR(아래) |
-| `main` | 배포에 쓰이지 않는다. 승격 PR의 대상이 아니다 (ARCHITECTURE §9 — main 추적은 버렸다) |
+| `develop` | 통합 브랜치이자 **배포 기준**. feature 브랜치들이 모이는 곳. staging은 CI가 자동 배포, prod는 수동 승격(아래) |
+| `main` | 배포에 쓰이지 않는다 (ARCHITECTURE §9) |
 | `feature/<이슈>-<설명>` | 기능 단위 작업 (예: `feature/12-portone-webhook`) |
 | `fix/<설명>` | 버그 수정 |
 
-플로우: `feature/*` → PR → `develop` → Jenkins가 staging 자동 배포 → 검증 후 **prod 승격 PR(`develop` 대상)**
-— `infra/k8s/workloads/api/overlays/prod/kustomization.yaml`의 base ref·newTag 두 줄 (절차: `infra/k8s/README.md` "prod 승격")
+플로우: `feature/*` → PR → `develop` → GitHub Actions(`deploy-api.yml`)가 staging 자동 배포 → 검증 후 **prod 승격**
+— `gh workflow run deploy-api.yml --ref develop -f sha=<staging에서 돌고 있는 커밋 SHA 40자>` 실행 후 environment `prod` 승인 (ARCHITECTURE §9)

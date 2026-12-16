@@ -13,22 +13,13 @@ module "vpc" {
   public_subnets  = ["10.0.0.0/20", "10.0.16.0/20"]
   private_subnets = ["10.0.128.0/20", "10.0.144.0/20"]
 
-  # 비용: 아웃바운드는 기본적으로 아래 fck-nat 인스턴스가 맡는다 (ARCHITECTURE.md §4, 2026-12-02).
-  # use_nat_instance=false면 관리형 NAT Gateway 1개(단일 AZ)로 되돌아간다.
+  # NAT는 기본으로 끈다(ARCHITECTURE.md §4) — 프라이빗 서브넷에는 RDS·ElastiCache만 있어 아웃바운드가 필요 없다.
+  # 프라이빗 서브넷에 컴퓨트를 다시 둘 때 켠다: 아래 fck-nat 인스턴스, use_nat_instance=false면 관리형 NAT Gateway 1개.
   enable_nat_gateway = var.enable_nat_gateway && !var.use_nat_instance
   single_nat_gateway = true
 
   enable_dns_support   = true
   enable_dns_hostnames = true
-
-  # EKS/Karpenter가 서브넷을 자동 발견하기 위한 태그 (Plan 3 선행 준비)
-  public_subnet_tags = {
-    "kubernetes.io/role/elb" = "1"
-  }
-  private_subnet_tags = {
-    "kubernetes.io/role/internal-elb" = "1"
-    "karpenter.sh/discovery"          = var.cluster_name
-  }
 }
 
 # NAT Gateway 시간 요금(≈$42/월) 대신 t4g.nano NAT 인스턴스(fck-nat AMI)를 쓴다.
@@ -67,8 +58,8 @@ resource "aws_route" "nat_instance" {
   depends_on = [module.fck_nat]
 }
 
-# 같은 리전 S3(Loki·Tempo, ECR 이미지 레이어)를 NAT 처리 요금($0.059/GB) 밖으로 — Gateway 엔드포인트는 무료.
-# 프라이빗 라우팅 테이블에 S3 prefix list 경로가 추가된다. NAT를 지우는 수면 모드와 무관하게 유지된다.
+# 같은 리전 S3(ECR 이미지 레이어 등)를 NAT 처리 요금($0.059/GB) 밖으로 — Gateway 엔드포인트는 무료.
+# 프라이빗 라우팅 테이블에 S3 prefix list 경로가 추가된다. NAT를 꺼도 유지된다.
 data "aws_region" "current" {}
 
 resource "aws_vpc_endpoint" "s3" {

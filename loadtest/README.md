@@ -29,7 +29,7 @@ docker run --rm -e LT_EMAIL -e LT_PASSWORD -e PROFILE=smoke -e WRITE_QUOTES=0 \
 
 - `-e LT_PASSWORD`처럼 이름만 넘기면 값이 명령줄·프로세스 목록에 남지 않는다.
 - `WRITE_QUOTES=1`이면 견적 생성(전체의 2%)이 섞인다. 견적 1건마다 **관리자 전원에게 메일**이 가므로 prod 관리자가 0명일 때만 쓴다.
-- 판정은 k6 요약(클라이언트 P95, ALB·인터넷 왕복 포함)과 Prometheus의 서버 P95(`http_server_request_duration_bucket{job="api",namespace="prod"}`)를 같이 본다.
+- 판정은 k6 요약(클라이언트 P95, 인터넷 왕복 포함)과 서버 쪽 응답 시간(CloudWatch Logs Insights로 `/lunote/ecs/api-prod`의 `responseTime` 백분위)을 같이 본다.
 
 ## 끝나면
 

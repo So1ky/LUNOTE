@@ -1,5 +1,4 @@
-# ECS(EC2 한 대) — ARCHITECTURE §12 'EKS → ECS 전환'.
-# 전환이 끝날 때까지 EKS와 병행한다. 이 파일은 DNS를 바꾸지 않는다(전환은 api-dns.tf에서 따로).
+# ECS(EC2 한 대) — ARCHITECTURE §3·§12 'EKS → ECS 전환'. DNS는 api-dns.tf.
 
 # API 앞단 Caddy 이미지(route53 플러그인 포함). CI 없음 — 사람이 scripts/caddy-release.sh로 push한다.
 module "ecr_caddy" {
@@ -8,7 +7,6 @@ module "ecr_caddy" {
 }
 
 # 관리자 웹 Tailscale 컨테이너 전용 OAuth 클라이언트(client_secret). 범위는 auth_keys, 태그는 tag:admin-web만.
-# Operator용 클라이언트(lunote/shared/tailscale)는 tag:k8s 기기(관리 UI)도 만들 수 있어 컨테이너에 넣지 않는다.
 # 그릇만 Terraform으로 만들고 값은 CLI로 넣는다.
 resource "aws_secretsmanager_secret" "tailscale_admin_web" {
   name = "lunote/shared/tailscale-admin-web"

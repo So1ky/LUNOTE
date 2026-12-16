@@ -1,14 +1,14 @@
 #!/bin/sh
-# 관리자 웹 수동 릴리스 — 이미지를 arm64로 빌드·ECR push하고 kustomization의 newTag를 바꾼다. 커밋·PR은 사람이(develop은 PR 필수).
+# 관리자 웹 수동 릴리스 — 이미지를 arm64로 빌드·ECR push하고 envs/prod/ecs.tf의 admin_web 태그를 바꾼다. 커밋·PR·apply는 사람이.
 #   sh scripts/admin-web-release.sh
 # 전제: Docker Desktop(buildx), AWS 프로필 lunote, apps/admin-web 워킹 트리 깨끗함(배포본 = 커밋 SHA 보장).
-# CI(Jenkins)는 API 전용이다 — 빌드 빈도가 낮아 수동으로 둔다(docs/ARCHITECTURE.md "관리자 웹 상시 배포").
+# CI(deploy-api.yml)는 API 전용이다 — 빌드 빈도가 낮아 수동으로 둔다(docs/ARCHITECTURE.md "관리자 웹 상시 배포").
 set -eu
 
 export AWS_PROFILE=lunote AWS_REGION=ap-northeast-2
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 APP_DIR="$ROOT/apps/admin-web"
-KUSTOMIZATION="$ROOT/infra/k8s/workloads/admin-web/kustomization.yaml"
+ECS_TF="$ROOT/infra/terraform/envs/prod/ecs.tf"
 REPO=lunote/admin-web
 API_URL=https://api.lunoteapp.com # Vite가 빌드 시 정적으로 박는다(공개값). 바꾸면 재빌드.
 
@@ -23,7 +23,7 @@ IMAGE="$REGISTRY/$REPO:$TAG"
 
 # 불변 태그 — 같은 커밋을 다시 push하면 ECR이 거부한다. 먼저 있는지 본다
 if aws ecr describe-images --repository-name "$REPO" --image-ids imageTag="$TAG" >/dev/null 2>&1; then
-  echo "이미 push된 커밋: $IMAGE — 빌드를 건너뛰고 kustomization만 맞춘다"
+  echo "이미 push된 커밋: $IMAGE — 빌드를 건너뛰고 ecs.tf만 맞춘다"
 else
   aws ecr get-login-password | docker login --username AWS --password-stdin "$REGISTRY" >/dev/null
   # --provenance=false --sbom=false: attestation 없는 단일 매니페스트로 push한다. 기본값(OCI 인덱스 + attestation)이면 ECR 기본 스캔이
@@ -48,8 +48,7 @@ else
   fi
 fi
 
-# newTag는 항상 따옴표로 — 숫자만인 SHA가 YAML 숫자로 읽히면 kustomize가 거부한다
-sed -i '' -E "s|^( +newTag: ).*$|\1\"$TAG\" # scripts/admin-web-release.sh가 push한 git SHA — 사람이 PR로 배포|" "$KUSTOMIZATION"
-kubectl kustomize "$(dirname "$KUSTOMIZATION")" | grep 'image:'
-git -C "$ROOT" --no-pager diff --stat -- "$KUSTOMIZATION"
-echo "다음: 커밋 → PR → 머지하면 ArgoCD admin-web-prod가 배포한다(3~5분). 롤백은 그 PR revert."
+sed -i '' -E "s|^( +admin_web +=) \"[0-9a-f]+\"|\1 \"$TAG\"|" "$ECS_TF"
+grep -q "admin_web *= \"$TAG\"" "$ECS_TF" || { echo "중단: $ECS_TF 에서 admin_web 태그 줄을 찾지 못했다" >&2; exit 1; }
+git -C "$ROOT" --no-pager diff --stat -- "$ECS_TF"
+echo "다음: 커밋 → PR → terraform apply -target=module.ecs_host (태스크가 새 이미지로 교체된다). 롤백은 태그를 되돌려 다시 apply."

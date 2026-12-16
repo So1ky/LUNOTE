@@ -1,5 +1,5 @@
 # 일일 비용 알림 — EventBridge Scheduler(매일 21:00 KST) → Lambda → Cost Explorer 조회 → 디스코드.
-# 클러스터 밖에 둔다: EKS·NAT 상태와 무관하게 돌고, 컴퓨트 전환(ECS) 때 다시 만들 필요가 없다.
+# ECS 호스트 밖(Lambda)에 둔다: 호스트 상태와 무관하게 돈다.
 
 resource "aws_secretsmanager_secret" "cost_report" {
   name = "lunote/shared/cost-report" # webhook-url — 비용 전용 디스코드 채널 웹훅. 값은 CLI로만 주입
@@ -139,10 +139,9 @@ resource "aws_cloudwatch_metric_alarm" "cost_report_errors" {
 }
 
 # ---- 비용 할당 태그 ----
-# 활성화한 뒤의 비용부터 태그별로 나뉜다(반영까지 최대 24시간). 알림에 EC2 역할(코어 노드·스팟 노드·NAT)을
-# 붙이기 위한 준비 — 데이터가 쌓이면 Lambda에서 태그별 조회를 추가한다.
+# 활성화한 뒤의 비용부터 태그별로 나뉜다(반영까지 최대 24시간). 알림에 EC2 역할(ECS 호스트·바스천)을 붙이는 데 쓴다.
 resource "aws_ce_cost_allocation_tag" "cost_report" {
-  for_each = toset(["eks:nodegroup-name", "karpenter.sh/nodepool", "Name"])
+  for_each = toset(["Name"])
 
   tag_key = each.value
   status  = "Active"
