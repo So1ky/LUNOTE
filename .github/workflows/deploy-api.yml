@@ -59,7 +59,7 @@ jobs:
       mailpit:
         image: axllent/mailpit:v1.31.4@sha256:b68349e3a014b90c5610bfb26b2ae36f3892d7b8cf25ee140c6c71c98d2fcf48
         ports: ["1025:1025", "8025:8025"]
-    # 테스트 전용 더미 값 (실제 시크릿 아님) — ci/api-build-pod.yaml과 같다
+    # 테스트 전용 더미 값 (실제 시크릿 아님)
     env:
       DATABASE_URL: postgresql://lunote:lunote_ci@localhost:5432/lunote?schema=public
       REDIS_URL: redis://localhost:6379
@@ -121,7 +121,7 @@ jobs:
           docker save -o "$RUNNER_TEMP/image.tar" "$ECR_REGISTRY/$ECR_REPO:$GITHUB_SHA"
           # 이미지 ID(설정 다이제스트) — push job이 받은 tar가 스캔한 그 이미지인지 대조한다
           echo "image-id=$(docker image inspect --format '{{.Id}}' "$ECR_REGISTRY/$ECR_REPO:$GITHUB_SHA")" >> "$GITHUB_OUTPUT"
-      # 스캔한 이미지 = 올리는 이미지(같은 tar). 기준은 Jenkins와 같다(HIGH·CRITICAL, 수정본이 있는 것만)
+      # 스캔한 이미지 = 올리는 이미지(같은 tar). 기준은 HIGH·CRITICAL, 수정본이 있는 것만
       - name: Trivy 스캔
         run: |
           docker run --rm -v "$RUNNER_TEMP/image.tar:/image.tar:ro" \

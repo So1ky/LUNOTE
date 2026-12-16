@@ -15,7 +15,6 @@ import boto3
 SERVICE_LABELS = {
     "Amazon Elastic Compute Cloud - Compute": "EC2",
     "EC2 - Other": "EC2 기타(EBS·데이터 전송)",
-    "Amazon Elastic Container Service for Kubernetes": "EKS",
     "Amazon Relational Database Service": "RDS",
     "Amazon ElastiCache": "ElastiCache",
     "Amazon Elastic Load Balancing": "ELB",
@@ -30,7 +29,6 @@ SERVICE_LABELS = {
 USAGE_LABELS = {
     "BoxUsage:": "{} 온디맨드",
     "SpotUsage:": "{} 스팟",
-    "AmazonEKS-Hours:perCluster": "클러스터 고정 요금",
     "InstanceUsage:": "{} 인스턴스",
     "NodeUsage:": "{} 노드",
     "LoadBalancerUsage": "로드밸런서",
@@ -49,8 +47,8 @@ USAGE_LABELS = {
 }
 REGION_PREFIXES = ("APN2-", "ap-northeast-2-")
 EC2_SERVICE = "Amazon Elastic Compute Cloud - Compute"
-# EC2 인스턴스의 Name 태그 → 역할. Karpenter 노드는 Name이 노드 이름이라 nodepool 태그로 가린다.
-ROLE_LABELS = {"core": "코어 노드", "lunote-nat": "NAT"}
+# EC2 인스턴스의 Name 태그 → 역할. 목록에 없으면 Name 그대로 나온다.
+ROLE_LABELS = {"lunote-ecs-host": "ECS 호스트", "lunote-bastion": "바스천"}
 DISCORD_MAX_LENGTH = 2000
 
 
@@ -95,13 +93,13 @@ def daily_costs(ce, day):
 
 
 def ec2_role_costs(ce, day):
-    """day 하루의 EC2 비용을 {역할: 금액}으로 돌려준다. 비용 할당 태그 Name·karpenter.sh/nodepool 기준."""
+    """day 하루의 EC2 비용을 {역할: 금액}으로 돌려준다. 비용 할당 태그 Name 기준."""
     params = {
         "TimePeriod": {"Start": day.isoformat(), "End": (day + timedelta(days=1)).isoformat()},
         "Granularity": "DAILY",
         "Metrics": ["UnblendedCost"],
         "Filter": {"Dimensions": {"Key": "SERVICE", "Values": [EC2_SERVICE]}},
-        "GroupBy": [{"Type": "TAG", "Key": "Name"}, {"Type": "TAG", "Key": "karpenter.sh/nodepool"}],
+        "GroupBy": [{"Type": "TAG", "Key": "Name"}],
     }
     roles = {}
     while True:
@@ -109,8 +107,8 @@ def ec2_role_costs(ce, day):
         for result in page["ResultsByTime"]:
             for group in result["Groups"]:
                 # 키는 "태그 키$값" 꼴이고, 태그가 없으면 값이 비어 있다.
-                name, nodepool = (key.split("$", 1)[1] for key in group["Keys"])
-                role = "스팟 노드" if nodepool else ROLE_LABELS.get(name, name or "태그 없음")
+                name = group["Keys"][0].split("$", 1)[1]
+                role = ROLE_LABELS.get(name, name or "태그 없음")
                 roles[role] = roles.get(role, 0) + float(group["Metrics"]["UnblendedCost"]["Amount"])
         if "NextPageToken" not in page:
             break

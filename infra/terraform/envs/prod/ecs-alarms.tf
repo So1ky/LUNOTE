@@ -105,8 +105,7 @@ resource "aws_cloudwatch_metric_alarm" "ecs_log" {
 }
 
 # --- 바깥에서 보는 감시 ---
-# 호스트가 통째로 죽으면 로그 기반 알람은 울리지 않는다. DNS가 아니라 Elastic IP를 직접 본다
-# — prod DNS가 아직 EKS를 가리키는 동안에도 ECS 쪽을 본다.
+# 호스트가 통째로 죽으면 로그 기반 알람은 울리지 않는다. DNS가 아니라 Elastic IP를 직접 본다.
 resource "aws_route53_health_check" "api_prod" {
   type              = "HTTPS"
   ip_address        = module.ecs_host.public_ip

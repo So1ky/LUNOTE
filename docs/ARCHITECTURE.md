@@ -6,7 +6,7 @@
 ## 1. 서비스 개요
 
 한국 거주/입국 예정 외국인을 위한 컨시어지 플랫폼. 실결제가 발생하는 상용 서비스로,
-1인이 개발·운영하므로 자동화(IaC, GitOps)와 관측성을 통해 운영 부담을 최소화하는 것을
+1인이 개발·운영하므로 자동화(IaC, 배포 파이프라인)와 관측성을 통해 운영 부담을 최소화하는 것을
 아키텍처의 제1원칙으로 한다.
 
 **핵심 플로우**: 소셜 로그인 → 카테고리별 문의 등록(사진/파일 첨부) → 관리자 견적 발송 →
@@ -17,83 +17,91 @@
 | 분류 | 선택 | 비고 |
 |---|---|---|
 | 모바일 앱 | React Native (Expo SDK 57) | iOS/Android 동시 출시. Expo Go 불가 — 개발 빌드 사용 |
-| 관리자 웹 | **Vite + React SPA** (`apps/admin-web`) | 내부 운영 도구. 정적 빌드를 **Caddy 컨테이너**로 prod 네임스페이스에 띄우고 **Tailscale Ingress**(`admin.tail3e8320.ts.net`)로 tailnet에만 노출(2026-10-12). 기존 관리자 API(JWT + RolesGuard)만 소비, 백엔드 변경 없음 |
+| 관리자 웹 | **Vite + React SPA** (`apps/admin-web`) | 내부 운영 도구. 정적 빌드를 **Caddy 컨테이너**로 ECS 호스트에 띄우고 같은 태스크의 **Tailscale 컨테이너**(`admin.tail3e8320.ts.net`)로 tailnet에만 노출(§12). 기존 관리자 API(JWT + RolesGuard)만 소비, 백엔드 변경 없음 |
 | 백엔드 | **NestJS (TypeScript)** | 프론트와 언어 통일, 1인 운영 속도 최우선 |
 | ORM | **Prisma** | 타입 안전 쿼리 + 마이그레이션 관리 |
 | DB | AWS RDS PostgreSQL, **Single-AZ** + PITR(5분) | 파일은 S3 (presigned URL). 2026-10-04 결정: 출시 후에도 Single-AZ 유지, **누적 실결제 10건 도달 시 Multi-AZ 전환**(속성 하나, 온라인 변경). 유실 위험은 PITR로 동일, 잃는 건 장애 시 자동 페일오버뿐 |
 | 큐/캐시 | **Redis + BullMQ** | 푸시 알림 발송, 웹훅 재처리 잡 |
 | 인증 | 이메일/비밀번호 + Google·Apple(네이티브 SDK ID 토큰을 서버가 jose로 검증) + JWT(Passport 가드) | 비밀번호는 argon2 해싱, 재설정은 이메일 링크 방식. 소셜 결정은 §11 소셜 로그인 |
 | 결제 | PortOne (페이팔 SPB) + 수동 계좌이체 | 웹훅 서명 검증 + 멱등성 필수, 계좌이체는 관리자 확인 흐름 |
-| 컨테이너 오케스트레이션 | **AWS ECS (EC2 방식, t4g.small 1대)** — 전환 중 | 2026-12-15 결정(§12 'EKS → ECS 전환'). 전환이 끝날 때까지 실제 운영은 EKS(코어 노드그룹 On-Demand + 워커 Spot·Karpenter) |
-| CI/CD | **GitHub Actions**(OIDC로 AWS 인증, ECR push → 마이그레이션 태스크 → ECS 서비스 갱신) — 전환 중 | 전환이 끝날 때까지 실제 배포는 Jenkins(동적 에이전트 Pod) + ArgoCD. PR 검사 워크플로에는 배포 권한이 없다 |
+| 컨테이너 오케스트레이션 | **AWS ECS (EC2 방식, t4g.small 1대)** | 2026-12-15 EKS에서 전환(§12 'EKS → ECS 전환'). ALB·NAT 없이 Caddy가 TLS를 끝낸다 |
+| CI/CD | **GitHub Actions**(OIDC로 AWS 인증, ECR push → 배포 Lambda가 마이그레이션 태스크 → ECS 서비스 갱신) | staging 자동, prod는 수동 실행 + environment 승인(§9). PR 검사 워크플로에는 배포 권한이 없다 |
 | IaC | Terraform | 콘솔 수동 조작 금지 |
-| 관측성 | **CloudWatch Logs·알람 + Sentry** — 전환 중 | 알림은 SNS → 이메일 + 디스코드. 전환이 끝날 때까지 실제 운영은 Prometheus + Grafana + Alertmanager + Loki + Tempo(수집 Alloy, 앱 계측 OpenTelemetry) |
-| 시크릿 | AWS Secrets Manager | ECS 태스크 정의가 시크릿 키를 직접 참조하고 권한은 태스크 역할로 부여(전환 중). 전환이 끝날 때까지는 External Secrets Operator + IRSA |
+| 관측성 | **CloudWatch Logs·알람 + Sentry** | 알림은 SNS → 이메일 + 디스코드(§8). 트레이스는 끈다 |
+| 시크릿 | AWS Secrets Manager | ECS 태스크 정의가 시크릿 키를 직접 참조한다. 읽는 권한은 환경별 실행 역할, 앱의 AWS 권한은 환경별 태스크 역할(§5) |
 
 ## 3. 시스템 아키텍처
-
-> **전환 중 (2026-12-15)**: 이 절은 현재 운영 중인 EKS 구성을 적은 것이다. ECS 전환(§12 'EKS → ECS 전환')이 끝나면 다시 쓴다.
 
 ```mermaid
 graph TB
     subgraph Client
-        APP[Expo RN 앱<br/>사용자/관리자]
+        APP[Expo RN 앱]
+        ADMIN[관리자 웹<br/>tailnet 기기]
     end
     subgraph AWS
-        R53[Route53 + ACM] --> ALB[ALB Ingress]
+        R53[Route53<br/>A 레코드 → Elastic IP]
         subgraph VPC
-            subgraph "Public Subnet (2 AZ)"
-                ALB
-                NAT[NAT 인스턴스<br/>fck-nat]
+            subgraph "Public Subnet (2a)"
+                subgraph "ECS 호스트 (EC2 t4g.small 1대)"
+                    CADDY[Caddy<br/>80·443, TLS]
+                    API[api-prod<br/>NestJS + BullMQ 워커]
+                    STG[api-staging<br/>+ Redis 컨테이너]
+                    AW[admin-web<br/>+ Tailscale 컨테이너]
+                end
             end
             subgraph "Private Subnet (2 AZ)"
-                subgraph EKS
-                    API[NestJS API Pods]
-                    WORKER[BullMQ Worker<br/>현재는 API 프로세스에 통합]
-                    OBS[Prometheus/Grafana/Loki]
-                    CICD[Jenkins + ArgoCD]
-                end
                 RDS[(RDS PostgreSQL<br/>Single-AZ + PITR)]
-                REDIS[(ElastiCache Redis)]
+                REDIS[(ElastiCache Redis<br/>prod 전용)]
             end
         end
         S3[(S3: 첨부파일)]
         SM[Secrets Manager]
+        CW[CloudWatch Logs·알람<br/>→ SNS → 이메일·디스코드]
     end
     PORTONE[PortOne PG]
-    APP --> R53
+    APP --> R53 --> CADDY
+    CADDY --> API & STG
+    ADMIN -- tailnet --> AW
+    ADMIN -- 공개 API --> CADDY
     API --> RDS & REDIS & S3
-    PORTONE -- webhook --> ALB
+    STG --> RDS & S3
+    PORTONE -- webhook --> CADDY
     API -- 결제 조회/검증 --> PORTONE
-    SM -. External Secrets .-> EKS
+    SM -. 태스크 정의가 키 참조 .-> API
+    API -. 로그 .-> CW
 ```
+
+- ECS 클러스터 `lunote`, EC2 방식 호스트 1대. 서비스 4개: `caddy`, `api-prod`, `api-staging`, `admin-web`.
+  모든 태스크는 bridge 네트워크다(host 네트워크는 컨테이너에 인스턴스 메타데이터를 노출한다).
+- Caddy가 TLS를 끝내고 호스트 포트로 넘긴다(prod 3000, staging 3001). 2초 간격으로 `/health`를 보고,
+  배포로 태스크가 바뀌는 동안에는 요청을 붙잡아 둔다(`lb_try_duration`).
+- BullMQ 워커는 API 프로세스에 통합돼 있다(§12).
+- 구조를 고른 이유·감수한 것·되돌리는 기준은 §12 'EKS → ECS 전환'.
 
 ## 4. 네트워크 설계
 
-> **전환 중 (2026-12-15)**: 이 절은 현재 운영 중인 EKS 구성을 적은 것이다. ECS 전환(§12 'EKS → ECS 전환')이 끝나면 다시 쓴다.
-
-- VPC 1개, 2개 AZ. 퍼블릭 서브넷에는 ALB와 NAT 인스턴스만 둔다.
-- EKS 노드, RDS, Redis는 전부 프라이빗 서브넷. RDS는 인터넷에서 절대 직접 접근 불가.
-- 보안그룹은 최소권한: `RDS SG ← EKS 노드 SG(5432)`, `Redis SG ← EKS 노드 SG(6379)`처럼
-  SG 참조 방식으로만 연다. CIDR 전체 개방 금지.
-- **아웃바운드 NAT는 fck-nat 인스턴스 1대(t4g.nano, 단일 AZ)로 낸다 (2026-12-02 결정)**. 관리형 NAT Gateway는
-  트래픽과 무관한 시간 요금이 ≈$42/월인데 11월 처리 요금은 $0.32였다. 인스턴스는 ASG(크기 1)가 교체하고,
-  고정 ENI·EIP를 부팅 때 다시 붙여 라우팅 경로와 나가는 공인 IP가 유지된다. 감수하는 것: 인스턴스가 죽으면
-  교체될 때까지 몇 분간 프라이빗 서브넷의 아웃바운드(PortOne 조회·메일·푸시·이미지 pull)가 끊긴다 — 인바운드
-  (ALB→API)는 영향 없고 결제 검증은 웹훅 재시도로 복구된다. 모든 아웃바운드가 커뮤니티 AMI(fck-nat)를 거친다는
-  점도 받아들인 결정이다. **되돌리는 기준은 트래픽이 아니라 아웃바운드 중단 손실이 NAT Gateway 요금을 넘는 시점**
-  (`envs/prod`의 `use_nat_instance = false`로 apply — NAT Gateway 1개 구성으로 복귀, 나가는 IP는 바뀐다).
-- S3 Gateway VPC 엔드포인트(무료)를 프라이빗 라우팅 테이블에 붙여 같은 리전 S3 트래픽을 NAT 밖으로 뺀다
-  — Loki·Tempo 저장, ECR 이미지 레이어(ECR은 레이어를 S3에서 내려받음). ECR API 등 Interface 엔드포인트는
-  시간 요금이 절감액보다 커서 두지 않는다(2026-10-08).
-- DB 로컬 접근이 필요할 때는 SSM Session Manager 포트포워딩 사용 (Bastion EC2 두지 않음).
+- VPC 1개, 2개 AZ. **퍼블릭 서브넷에는 ECS 호스트 1대만**(2a, Elastic IP) 둔다. ALB와 NAT는 없다.
+- `api.lunoteapp.com`·`api-staging.lunoteapp.com`은 Route53 A 레코드가 Elastic IP를 직접 가리킨다(TTL 60초).
+  호스트 인바운드는 80·443만 연다. SSH는 열지 않고 SSM으로만 접속한다.
+- TLS 인증서는 Caddy가 Let's Encrypt에서 DNS-01로 발급·갱신한다(route53 플러그인, 권한은 `_acme-challenge` TXT 변경만).
+- RDS, Redis는 프라이빗 서브넷. 인터넷에서 직접 접근할 수 없고, 프라이빗 서브넷에는 아웃바운드 경로(NAT)가 없다.
+- 보안그룹은 최소권한: `RDS SG ← lunote-app SG(5432)`, `Redis SG ← lunote-app SG(6379)`처럼
+  SG 참조 방식으로만 연다(`lunote-app`은 ECS 호스트가 단다). CIDR 전체 개방 금지.
+- 아웃바운드(PortOne 조회·메일·푸시·이미지 pull)는 호스트의 공인 IP로 바로 나간다. 나가는 IP = Elastic IP.
+- **NAT는 기본으로 끈다(`enable_nat_gateway = false`)**. 프라이빗 서브넷에 컴퓨트를 다시 둘 때(§12 되돌리는 기준)
+  켠다 — VPC 모듈에 fck-nat 인스턴스(t4g.nano)와 관리형 NAT Gateway 선택지가 남아 있다.
+- S3 Gateway VPC 엔드포인트(무료)는 프라이빗 라우팅 테이블에 그대로 둔다.
+- DB에 직접 붙어야 할 때만 `enable_bastion`으로 바스천 EC2를 띄워 SSM 포트포워딩을 쓴다(평소에는 없다).
 
 ## 5. 시크릿 관리
 
 - 모든 시크릿(DB 비밀번호, PortOne API Secret, OAuth 클라이언트 시크릿, JWT 서명키)은
   **AWS Secrets Manager**에 저장하고 Terraform으로 리소스만 생성(값은 수동/CLI 주입).
-- EKS에는 **External Secrets Operator**를 설치해 Secrets Manager → K8s Secret 동기화.
-- Pod의 AWS 권한은 **IRSA**(IAM Roles for Service Accounts)로 부여. 노드 롤에 권한 몰아주기 금지.
+- **ECS 태스크 정의가 시크릿의 JSON 키를 하나씩 참조**해 환경 변수로 넣는다(`envs/prod/ecs.tf`의 `ecs_api_secret_keys`).
+  시크릿에 키를 추가하면 이 목록에도 추가해야 하고, 없는 키를 적으면 태스크가 뜨지 않는다. 값이 바뀌면 태스크를 다시 띄워야 반영된다.
+- 시크릿을 읽는 주체는 **환경별 실행 역할**(`lunote-ecs-exec-api-{staging,prod}`)이라 staging에서 prod 시크릿을 읽을 수 없다.
+  컨테이너의 AWS 권한은 **환경별 태스크 역할**로 부여한다. 호스트 인스턴스 역할에 권한을 몰아주지 않고,
+  IMDSv2 + hop limit 1로 컨테이너가 인스턴스 역할을 받지 못하게 한다.
 - **시크릿은 어떤 형태로든 git에 커밋하지 않는다.** `.env`는 로컬 개발 전용이며 `.gitignore` 대상.
   추가 방어선으로 `.githooks/pre-commit`이 시크릿 파일(.env/.pem/.key/.tfvars)과
   시크릿 패턴(AWS 액세스 키, 개인키 헤더, 긴 SECRET 값)을 커밋 단계에서 차단한다.
@@ -107,7 +115,7 @@ graph TB
 
 - 원격 백엔드: **S3 버킷** (버저닝 + SSE 암호화 활성화), `use_lockfile = true`로 S3 네이티브 잠금 사용.
 - 환경 분리는 디렉토리 방식: `infra/terraform/envs/prod` (필요시 `staging` 추가).
-- 공용 모듈은 `infra/terraform/modules/` (vpc, eks, rds, s3, iam 등).
+- 공용 모듈은 `infra/terraform/modules/` (vpc, ecs-host, rds, elasticache, s3, ecr).
 - state 버킷과 잠금 설정 자체는 최초 1회 부트스트랩 스택으로 생성.
 
 ## 7. 결제 흐름과 웹훅 멱등성
@@ -188,129 +196,73 @@ graph TB
 
 ## 8. 관측성 (Observability)
 
-> **전환 중 (2026-12-15)**: 이 절은 현재 운영 중인 EKS 구성을 적은 것이다. ECS 전환(§12 'EKS → ECS 전환')이 끝나면 다시 쓴다.
-
-- **메트릭**: kube-prometheus-stack(Prometheus 보존 14일·PVC 20Gi, Grafana, Alertmanager). API는 OpenTelemetry SDK의
-  Prometheus exporter로 **9464 포트**에 `/metrics`를 연다(ALB 경로 밖). `ServiceMonitor` 1개가 staging·prod를 함께 긁는다.
-- **로그**: Loki(SingleBinary, 저장소 S3, 보존 14일) + **Alloy**(Deployment 1개, K8s API로 Pod 로그 수집 — Promtail은 2026-03 EOL).
-  앱 로그는 `nestjs-pino` JSON(요청별 request-id, 민감 필드 redaction) + `trace_id`·`span_id` 필드.
-  Loki·Tempo 차트는 `grafana-community` 저장소(`grafana/loki`는 2026-03부터 엔터프라이즈 전용, `grafana/tempo`는 폐기).
-- **트레이스**: Tempo(SingleBinary, S3, 보존 7일). 앱 → OTLP/gRPC → Alloy → Tempo. 부모 기반 20% 샘플링.
-- **앱 계측 (2026-10-06 확정)**: `@opentelemetry/sdk-node` + http·nestjs-core·ioredis·pg·prisma 자동 계측이 메트릭·트레이스를 소유한다.
-  **Sentry는 에러 트래킹만**(`skipOpenTelemetrySetup: true`) — 둘 다 계측하면 스팬이 이중으로 잡힌다.
-  이벤트의 요청 정보는 **허용 목록(method·쿼리 뺀 URL)만** 보낸다(`beforeSend`) — SDK 기본값도 Authorization·쿠키·요청 본문을
-  싣기 때문(2026-10-08 실측). environment는 `SENTRY_ENVIRONMENT`(staging·prod). 비즈니스 카운터
-  `lunote_payment_mismatch_total`, `lunote_portone_webhook_failures_total`.
-- **핵심 알림 (Alertmanager → 디스코드)**: API 5xx 비율 > 1%(5분, 분당 요청 10건 이상일 때), P95 > 1s(5분 지속, warning),
-  **P95 > 3s 1분 지속(초당 1건 이상일 때, critical — 2026-10-08 부하 테스트에서 ≈1분 폭증이 warning 경로(for 5m + group_wait 1m)에 묻혀
-  디스코드 0건이었다. 저트래픽의 느린 요청 몇 건은 5분 warning이 맡는다)**, 결제 금액 불일치, 웹훅 처리 실패,
-  Pod CrashLoopBackOff, 노드 NotReady, RDS 여유 스토리지 < 2GiB·커넥션 > 80(CloudWatch — Grafana 규칙이 Alertmanager로 전달).
+- **로그**: CloudWatch Logs. 로그 그룹 `/lunote/ecs/{api-prod,api-staging,caddy,admin-web}`, 보관 30일(staging 7일).
+  앱 로그는 `nestjs-pino` JSON(요청별 request-id, 민감 필드 redaction). 조회는 Logs Insights.
+- **지표**: 별도 수집기를 두지 않는다. API 지표는 **요청 로그에 건 지표 필터**(네임스페이스 `Lunote/Api`)로 만들고,
+  호스트·RDS는 CloudWatch 기본 지표를 쓴다. ALB가 없어 요청 수·지연의 원천은 pino 요청 로그뿐이다.
+- **트레이스**: 끈다(`OTEL_TRACES_EXPORTER=none`). 계측 코드(`@opentelemetry/sdk-node`)는 남아 있어 수집기를 붙이면 다시 켤 수 있다.
+- **오류 추적**: Sentry(`skipOpenTelemetrySetup: true`). 이벤트의 요청 정보는 **허용 목록(method·쿼리 뺀 URL)만** 보낸다(`beforeSend`)
+  — SDK 기본값도 Authorization·쿠키·요청 본문을 싣기 때문(2026-10-08 실측). environment는 `SENTRY_ENVIRONMENT`(staging·prod).
+- **알람(prod만, `envs/prod/ecs-alarms.tf`)**: 5xx 5분 5건 이상 · 3초 이상 걸린 요청 5분 5건 이상(`/health` 제외) · 결제 금액 불일치 1건 ·
+  웹훅 실패 1건(웹훅 경로의 4xx·5xx + '알 수 없는 결제' 로그) · Caddy 인증서 오류 1건 · 바깥 상태 검사 실패(Route53 → Elastic IP의 `/health`) ·
+  EC2 상태 검사 실패 · OS 멈춤 3분 지속 시 자동 재부팅 · RDS 여유 스토리지 2GiB 미만 · RDS 커넥션 80 초과 · 로그 수집량 시간당 30MB 초과.
+  P95 알람은 두지 않는다 — 트래픽이 적어 백분위가 요청 몇 건에 좌우되므로 "느린 요청 건수"로 본다.
+  Route53 상태 검사 지표는 us-east-1에만 생겨 그 알람과 SNS 토픽 하나는 us-east-1에 있다.
+  staging은 스캐너·수동 호출로 오탐만 늘어 걸지 않는다.
+- **알림 경로**: 알람 → SNS `lunote-alerts` → 이메일 + Lambda `lunote-alert-discord` → 디스코드. 전달기 Lambda의 오류도 알람(이메일)으로 온다.
 - **일일 비용 알림 (2026-12-12)**: EventBridge Scheduler(매일 21:00 KST) → Lambda → Cost Explorer → 디스코드(비용 전용 채널).
-  전날(UTC 하루 = KST 09:00~다음 날 09:00) 합계와 서비스·사용 유형별 비용(인스턴스 종류·대수), 보고 대상일이 말일이면 월 합계. 클러스터 밖에 둬
-  EKS·NAT 상태나 컴퓨트 전환과 무관하다. 집계 지연 때문에 마감 12시간 뒤에 조회한다. 실패는 CloudWatch 알람 → 이메일.
-  역할별 비용을 위해 비용 할당 태그 `eks:nodegroup-name`·`karpenter.sh/nodepool`·`Name`을 활성화했다(2026-12-12, 이후 비용부터 적용).
-  EC2는 역할별(코어 노드·스팟 노드·NAT) 금액을 한 줄로 함께 표시한다(2026-12-14) — `karpenter.sh/nodepool` 태그가 있으면 스팟 노드,
-  없으면 `Name` 태그(`core`·`lunote-nat`)로 가린다.
-- **대시보드(git ConfigMap)**: ① 서비스(OTel http 메트릭) ② 비즈니스(결제 성공률·문의→결제 전환 — Grafana PostgreSQL 데이터소스,
-  읽기 전용 사용자 `grafana_ro`, `payments`·`quote_requests`만) ③ 인프라(노드·클러스터 + CloudWatch RDS).
-- **접속**: Grafana·ArgoCD·Jenkins UI는 Tailscale Operator Ingress(`https://<name>.<tailnet>.ts.net`) — 인터넷 노출 0, port-forward 불필요.
-- 외부 사활 감시(UptimeRobot)와 데드맨 스위치(Alertmanager Watchdog 외부 수신)는 출시 직전(Phase 6)에 등록한다
-  — 수면 모드 중에는 API·클러스터가 내려가 매일 다운 알림이 되기 때문.
+  전날(UTC 하루 = KST 09:00~다음 날 09:00) 합계와 서비스·사용 유형별 비용, 보고 대상일이 말일이면 월 합계.
+  집계 지연 때문에 마감 12시간 뒤에 조회한다. EC2는 비용 할당 태그 `Name`으로 역할별(ECS 호스트·바스천) 금액을 함께 표시한다.
+  실패는 CloudWatch 알람 → 이메일.
+- **없는 것**: 대시보드, 트레이스, 비즈니스 지표(결제 성공률 등) 시각화. 필요해지면 CloudWatch 대시보드나 Logs Insights 저장 쿼리부터 붙인다.
+  ELK는 검토 후 기각(§12).
 
 ## 9. CI/CD 파이프라인
 
-> **전환 중 (2026-12-15)**: 이 절은 현재 운영 중인 EKS 구성을 적은 것이다. ECS 전환(§12 'EKS → ECS 전환')이 끝나면 다시 쓴다.
-
 ```
-PR(develop·main 대상) → GitHub Actions: 세 앱 lint·타입 검사 + api 단위 테스트 (시크릿·배포 권한 없음)
-develop push → GitHub 웹훅 → Jenkins (웹훅 경로만 공개: GitHub 발신 IP + HMAC 서명 검증)
-  → 에이전트 Pod(Spot): lint → test → e2e → BuildKit rootless 빌드 → Trivy 스캔 → ECR push (git SHA)
-  → 배포 저장소(So1ky/lunote-deploy)에 커밋: 그 커밋의 workloads/api 매니페스트 + newTag (deploy key)
-  → ArgoCD가 감지 → EKS에 동기화 (RollingUpdate 무중단)
-prod 승격 = overlays/prod의 SHA 두 줄(base ref + newTag) 변경 PR → 사람이 머지 → ArgoCD(api-prod)가 동기화.
-롤백 = staging은 배포 저장소의 그 커밋 revert, prod는 승격 PR revert.
+PR(develop·main 대상) → pr-checks.yml: 세 앱 lint·타입 검사 + api 단위 테스트 (시크릿·배포 권한 없음)
+develop push(apps/api 변경) → deploy-api.yml
+  → lint → test → e2e → 이미지 빌드 → Trivy 스캔 → ECR push (git SHA 40자)
+  → 배포 Lambda lunote-deploy-staging 호출
+      → 태스크 정의 새 리비전 등록(이미지 태그만 교체) → prisma migrate deploy 태스크(종료 코드 0 확인) → 서비스 갱신
+prod 승격 = deploy-api.yml 수동 실행(SHA 입력) → environment `prod` 승인 → lunote-deploy-prod 호출(같은 순서)
+롤백 = 이전 SHA로 다시 배포(`sh scripts/ecs-deploy.sh <env> <tag>` 또는 워크플로 재실행). 이미지는 다시 빌드하지 않는다.
 ```
 
-- 앱 코드 레포와 K8s 매니페스트(GitOps) 디렉토리를 분리: `infra/k8s/`가 ArgoCD의 소스.
-- Jenkins는 git에 태그 커밋만 남기고 배포는 ArgoCD만 한다. Jenkins에는 클러스터 자격 증명이 없다. 단, deploy key는
-  ArgoCD를 거치는 **간접 배포 권한**이다 — 그래서 키는 외부 코드(npm 의존성, Dockerfile)가
-  돌지 않는 전용 최소 Pod에서만 쓰고, 빌드 Pod에는 내려보내지 않는다. ECR 권한(IRSA)도 빌드 Pod의 aws 컨테이너에만.
-- **deploy key가 닿는 범위 = staging 네임스페이스 (2026-10-05 결정)**: CI의 deploy key는 배포 전용 저장소
-  `So1ky/lunote-deploy`(public, Actions 끔)에만 등록한다 — 이 저장소(앱·플랫폼 매니페스트)에는 쓸 수 없다.
-  CI는 빌드한 커밋의 `infra/k8s/workloads/api`를 배포 저장소에 통째로 복사하고 `newTag`만 바꿔 커밋한다(병합 없음,
-  매니페스트만 바뀐 커밋은 이미지 태그를 유지한 채 옮긴다). 이 저장소의 `newTag`는 자리표시다. 울타리는 세 겹:
-  ① `api-staging` 앱만 배포 저장소를 보며 AppProject `staging-api`(staging 네임스페이스, 오버레이가 만드는 리소스
-  종류만, 클러스터 범위 금지)에 묶인다. `root`와 플랫폼 앱은 develop(PR 필수 + PR 검사 3종 필수)을 본다.
-  ② staging 네임스페이스는 Pod Security `restricted` — 프로젝트는 리소스의 종류만 막고 Pod의 내용(hostPath,
-  privileged)은 못 막기 때문이다. ③ staging API의 Service와 Ingress는 배포 저장소가 아니라 `namespaces` 앱에 두고
-  프로젝트 허용 목록에서 뺀다 — Service의 `externalIPs`(다른 네임스페이스의 트래픽 가로채기)·type=LoadBalancer,
-  Ingress의 공유 ALB 규칙으로 네임스페이스 밖에 닿을 수 없게. 같은 저장소의 배포 브랜치 방식은 버렸다: 그 브랜치에
-  워크플로 파일을 넣으면 GitHub Actions가 실행돼 저장소 쓰기 토큰을 얻는다.
-  **prod 앱은 CI 키로 쓸 수 있는 저장소를 읽지 않는다** — prod 승격은 사람이 머지하는 PR로만 한다(CI가 배포 저장소에
-  복사하는 `workloads/api`에 prod 오버레이가 섞여 있어도 prod 앱의 소스가 아니다).
-  남는 위험: staging 안에서는 (restricted 범위의) 임의 워크로드를 띄울 수 있고 staging 시크릿에 닿는다.
-  Jenkins 컨트롤러가 탈취되면 키는 여전히 샌다 — 줄어든 것은 키로 할 수 있는 일의 범위다.
-  **2026-10-06 보강(#128 일부, prod 구축 전)**: ① staging·prod의 Pod는 Karpenter 노드에만 뜬다 —
-  ValidatingAdmissionPolicy가 `nodeName` 직접 지정을 막고 `karpenter.sh/nodepool: default` nodeSelector를 요구하며,
-  PriorityClass는 자기 환경 것만 허용한다(코어 노드의 플랫폼 Pod를 압박하던 경로). ② Service `externalIPs`는 클러스터
-  전역에서 금지. ③ IngressClass `alb`는 그룹 `lunote`·허용 네임스페이스(staging·prod·jenkins)로 고정. ④ prod
-  네임스페이스도 Pod Security `restricted`. ⑤ 공용 Redis 분리 — staging은 클러스터 내 Redis, ElastiCache와 그
-  시크릿은 prod 전용(§12). ⑥ argocd 네임스페이스도 Pod Security `restricted`(차트 기본 securityContext가 만족).
-  jenkins는 `privileged` 명시 + `warn/audit: baseline` — 빌드 Pod의 BuildKit rootless가 seccomp/AppArmor
-  Unconfined라 baseline enforce가 빌드를 막는다(EKS는 PSA 예외 설정이 없다). 등급을 올리려면 빌드 Pod 네임스페이스
-  분리가 선행(#125와 함께). argocd repo-server NetworkPolicy는 차트 기본값(`global.networkPolicy.create`)이
-  이미 만들어 둔 것을 확인했다 — repo-server gRPC는 server·controller만, redis는 세 컴포넌트만 허용하고, server
-  정책은 전체 허용(접속은 port-forward 전제 — 2026-10-08부터 Tailscale Ingress), metrics 포트는 모든 네임스페이스에 열려 있다.
-  ⑦ **sync impersonation(#128 마지막 항목)**: ArgoCD의 sync(apply·hook·prune)는 원래 컨트롤러 SA(ClusterRole `*`)로
-  돈다 — 프로젝트 허용 목록은 리소스 "종류"만 막고 권한 자체는 그대로였다. `application.sync.impersonation.enabled`를 켜고
-  워크로드 프로젝트에 `destinationServiceAccounts`(네임스페이스의 `argocd-sync` SA, 오버레이가 만드는 종류의 쓰기 +
-  Pod·ReplicaSet·로그·이벤트 읽기만 가진 Role)를 달아 권한을 Role 범위로 묶었다. 가장은 sync만이 아니라 **앱 cascade 삭제와
-  UI의 리소스 조회·조작**(로그·이벤트·live manifest·액션)에도 적용된다 — argocd-server ClusterRole에는 `impersonate`가 없어
-  네임스페이스 Role로 `argocd-sync` 하나만 가장하게 줬다. UI에서 Pod 삭제는 안 된다(쓰기 권한 없음 → kubectl). `enforced: false`
-  — SA가 없는 플랫폼 앱(`default` 프로젝트, argocd 자기 관리 포함)은 컨트롤러 SA로 폴백한다. Role이 틀려 sync가 Forbidden이
-  나도 Role은 `namespaces` 앱(폴백 대상)이 관리하므로 git으로 항상 고칠 수 있다(잠금 없음). diff·health 캐시는 계속 컨트롤러 SA.
-  SA 토큰 우회(Pod spec의 `serviceAccountName: argocd-sync`, ESO 템플릿으로 SA 토큰 Secret 생성)는 ValidatingAdmissionPolicy로
-  막았다. staging(PR #146)에서 수동 sync·권한 매트릭스로 검증한 뒤 prod에도 같은 구조(+HPA·PDB)를 적용했다.
-- **prod는 base를 커밋 SHA로 고정한다 (2026-10-06 결정)**: `api-prod` 앱은 이 저장소 develop의
-  `workloads/api/overlays/prod`를 자동 동기화하지만, 오버레이는 base를 로컬 경로가 아니라
-  `https://github.com/So1ky/LUNOTE//infra/k8s/workloads/api/base?ref=<커밋 SHA>`로 가져온다. base는 staging과
-  공유하므로 로컬 경로로 참조하면 base 변경이 staging 검증 전에 prod에 바로 들어간다. 승격 PR은 두 줄을 바꾼다 —
-  base ref(매니페스트를 가져올 커밋)와 `newTag`(이미지). 값은 배포 저장소 최신 커밋(staging이 실제로 돌린 것)에서
-  읽는다. 매니페스트만 바뀐 커밋은 이미지를 다시 만들지 않으므로 두 SHA는 다를 수 있다. 이미지는 다시 빌드하지 않는다.
-  prod 전용 설정(오버레이의 설정값·HPA·PDB·패치)은 SHA 고정 대상이 아니다 — 머지 즉시 prod에 반영된다.
-  main 브랜치 추적(승격마다 PR 2개, main 보호 규칙 정비 필요)과 수동 Sync(PR 머지가 승인이 아니게 됨)는 버렸다.
-- Jenkins 에이전트는 상시 띄우지 않고 빌드 시에만 Pod로 생성 (Kubernetes 플러그인).
+- **CI는 "어느 태그를 올릴지"만 정한다**: CI 역할(`lunote-gha-staging` = develop 브랜치, `lunote-gha-prod` = environment `prod`)은
+  OIDC로 받고, ECR push(staging만)와 배포 Lambda 호출만 할 수 있다. **태스크 정의를 등록하거나 태스크를 띄울 수 없다.**
+  staging과 prod가 서버 한 대를 공유해서, 임의의 컨테이너 설정(특권·호스트 마운트)을 등록·실행할 수 있는 주체는 서버 전체 권한을
+  갖기 때문이다. Lambda는 Terraform이 등록한 리비전을 원본으로 이미지 태그만 바꾼다. Lambda 역할은 환경별이고
+  `iam:PassRole`은 자기 환경의 태스크·실행 역할로만 한다. Lambda 코드는 Terraform apply로만 바뀐다.
+- **prod 승격은 staging에서 지금 돌고 있는 SHA만** 받는다. GitHub environment `prod`는 승인 필수·develop 브랜치만·관리자 우회 끔.
+- **배포는 옛 태스크 중지 → 새 태스크 시작** 순서다(호스트 포트가 고정이라 겹쳐 띄울 수 없다). Caddy가 재시작 동안 요청을
+  붙잡아 두므로 실패가 아니라 지연(최대 수십 초)으로 나타난다. 실패한 배포는 서킷 브레이커가 되돌린다.
+- **마이그레이션**은 전용 태스크 정의 `lunote-api-<env>-migrate`로 서비스 갱신 전에 돌린다. 실패하면 서비스를 바꾸지 않는다.
+- **태스크 정의 골격(환경 변수·시크릿 키·메모리)은 Terraform**(`envs/prod/ecs.tf`)이 갖는다. 골격을 바꾸면 Lambda의 원본 ARN도
+  같은 apply로 바뀌고, 서비스에는 다음 배포 때 반영된다.
+- **Caddy·관리자 웹은 CI가 없다**(빌드 빈도가 낮다). `scripts/caddy-release.sh`·`scripts/admin-web-release.sh`로 사람이 빌드·push하고
+  `ecs.tf`의 태그를 바꿔 `terraform apply -target=module.ecs_host`로 배포한다.
 - `apps/api/`가 바뀐 커밋만 이미지를 만든다. fork PR은 빌드하지 않는다(public 저장소).
-- **PR 검사는 GitHub Actions (2026-10-05 결정)**: public 저장소라 fork PR의 코드를 Jenkins 빌드 Pod(ECR 권한)에서
-  실행하지 않는다. Actions는 fork PR을 시크릿 없이 격리 실행한다. 역할 분리 — PR 검사 = Actions(`contents: read`만),
-  배포 파이프라인 = Jenkins + ArgoCD. `pull_request_target`은 쓰지 않는다.
+- **PR 검사와 배포는 워크플로를 나눈다**: fork PR의 코드는 `pr-checks.yml`(`contents: read`만, 시크릿 없음)에서만 돈다.
+  `pull_request_target`은 쓰지 않는다.
 - Actions의 서드파티 액션은 태그가 아니라 **커밋 SHA로 고정**한다(태그는 변조될 수 있다 — 2026-03 trivy-action 사고).
-- 이미지 태그는 git SHA 기반. `latest` 태그 사용 금지 (롤백 가능성 확보).
-- **스캔한 이미지 = 올리는 이미지**: BuildKit이 OCI 레이아웃으로 한 번만 빌드하고, Trivy가 그 산출물을 스캔하고,
-  crane이 같은 산출물을 변환 없이 ECR에 올린다(다시 빌드하지 않는다). push는 빌드 직후 기록한 매니페스트
-  다이제스트를 지정해서 하고(내용이 다르면 레지스트리가 거부) 태그는 그 다이제스트에만 붙인다. 산출물은 빌드·스캔·push
-  컨테이너만 보는 볼륨에 둔다. 한계: 빌드 컨텍스트(`apps/api`)는 테스트가 돈 작업 폴더라, 같은 Pod의 외부 코드에 대한
-  보안 경계는 아니다 — 그 분리는 빌드를 깨끗한 체크아웃의 별도 Pod로 옮겨야 한다.
+- 이미지 태그는 git SHA 기반. `latest` 태그 사용 금지 (롤백 가능성 확보). ECR은 IMMUTABLE 태그다.
+- **스캔한 이미지 = 올리는 이미지**: 한 번 빌드한 이미지를 tar로 저장해 Trivy가 그 tar를 스캔하고, push job은 같은 tar를 받아
+  이미지 ID를 대조한 뒤 올린다(다시 빌드하지 않는다).
+- 감수하는 것: 배포 권한이 GitHub에 있다 — 공개 저장소라 OIDC 신뢰 조건과 environment 승인이 울타리다.
 
 ## 10. 비용 전략
 
-> **전환 중 (2026-12-15)**: 이 절은 현재 운영 중인 EKS 구성을 적은 것이다. ECS 전환(§12 'EKS → ECS 전환')이 끝나면 다시 쓴다.
-
-- 워커 노드: Karpenter + Spot. 코어 노드그룹(On-Demand 소형)에는 CoreDNS, ArgoCD 등 필수 컴포넌트만.
-- 예상 월 비용 $150~250 (EKS $73 + 노드 + NAT + RDS + ALB). 매출 발생 전 고정비이므로 월 단위로 실측·기록한다.
-- **(2026-09-29) 데이터 계층 구축분**: RDS Multi-AZ db.t4g.micro ≈$38 + gp3 스토리지 ≈$5 +
-  Redis cache.t4g.micro ≈$15 ≈ 합계 **$58/월** (청구서 실측 전 추정치). S3/ECR은 종량, 바스천은 검증 시간만 과금.
-- **(2026-10-04) RDS Single-AZ 전환**: 비용 재검토로 Multi-AZ 해제 (≈-$20/월, 데이터 계층 ≈$38/월).
-  누적 실결제 10건 도달 시 `multi_az = true` 복원 (§12 가용성 방침).
-- **(2026-10-04) EKS 구축분**: 컨트롤플레인 $73 + NAT 재개 ≈$44 + 코어 노드 t4g.medium×1 ≈$30 +
-  EBS·KMS ≈$3 ≈ **$150/월** (추정치). Spot 노드는 워크로드가 있을 때만 과금. 전체 합계 ≈$190/월.
-- **(2026-12-02) NAT Gateway → fck-nat 인스턴스**: 11월 청구 $273.31 중 NAT Gateway $42.80.
-  t4g.nano 온디맨드 ≈$4/월(추정치)로 대체해 ≈-$38/월. 공인 IPv4 요금은 EIP 1개로 동일.
-- **(2026-10-06) prod 워크로드**: API Pod 2개를 서로 다른 노드에 두기 위한 Spot 노드 1대 ≈ +$10~15/월(추정치).
-  metrics-server·staging Redis는 기존 노드에 얹어 추가 비용 없음.
-- **(2026-10-06) 관측성**: 코어 노드 t4g.medium→t4g.large ≈ +$30/월(깨어 있는 시간) + EBS 40Gi(Prometheus 20·Loki 10·Tempo 10) ≈$4 +
-  S3·CloudWatch GetMetricData ≈$1~2 ≈ **+$35/월**. Tailscale·디스코드·Sentry 무료 티어.
-- **(2026-12-12) 일일 비용 알림**: Cost Explorer API 요청당 $0.01 × 하루 2회(서비스별 + EC2 역할별 — 2026-12-14 추가, 말일분은 3회) ≈ $0.6/월. Lambda·Scheduler는 무료 구간.
+- **구조 (2026-12-15 전환)**: 컴퓨트는 EC2 `t4g.small` 1대, ALB·NAT·EKS 없음. 고정비는 호스트 + RDS(db.t4g.micro Single-AZ ≈$21) +
+  ElastiCache(cache.t4g.micro ≈$16) + 공인 IPv4 1개 + EBS 30GiB + Secrets Manager·Route53·CloudWatch.
+  **예상 월 ≈$96~100**(세전, 전환 설계 추정치 — 실측은 일일 비용 알림으로 확인해 이 줄을 갱신한다). 전환 전은 ≈$231.
+- 매출 발생 전 고정비이므로 일일 비용 알림(§8)과 월 청구서로 실측·기록한다.
+- **이력**: 2026-10-04 EKS 구축(≈$190/월) → 10-06 관측성 스택(+≈$35) → 11월 청구 $273.31 →
+  12-02 NAT Gateway를 fck-nat 인스턴스로(≈-$38) → 12-15 EKS·ALB·NAT 철거. 11월 청구에서 워크로드가 도는 Spot 노드는 $8.28인데
+  그것을 돌리는 플랫폼(EKS $72 + 코어 노드 $39.89 + EBS $9.85)이 $122였다는 것이 전환의 근거다(§12).
+- **RDS Single-AZ (2026-10-04)**: 누적 실결제 10건 도달 시 `multi_az = true` 복원(§12 가용성 방침, ≈+$20/월).
+- **일일 비용 알림 (2026-12-12)**: Cost Explorer API 요청당 $0.01 × 하루 2회(말일분은 3회) ≈ $0.6/월. Lambda·Scheduler는 무료 구간.
+- **로그 수집량**: CloudWatch Logs는 수집 GB당 과금이다. `/health` 요청 로그가 환경당 하루 ≈60MB라 수집량 알람(시간당 30MB)을 둔다.
 - 전체 스택은 Terraform만으로 재현 가능해야 한다 — 리전 장애 등 최악의 상황에서 RDS 백업 + `terraform apply`로 복구하는 것이 DR 전략의 기본이다.
 
 ## 11. 보안 체크리스트
@@ -347,12 +299,13 @@ prod 승격 = overlays/prod의 SHA 두 줄(base ref + newTag) 변경 PR → 사�
 
 - [x] RDS 저장 시 암호화(KMS), S3 SSE + 퍼블릭 액세스 차단 — RDS는 aws/rds 관리형 키,
       첨부 S3(staging/prod 2개)는 SSE-S3 + 퍼블릭 전면 차단 (2026-09-29, `infra/terraform/modules/rds`, `s3`)
-- [x] 전 구간 TLS (ACM + ALB), HSTS — ALB가 80→443 리다이렉트·TLS 1.2+ 정책, API가 HSTS 헤더, RDS는 CA 검증,
-      Redis는 TLS(prod ElastiCache) (2026-10-06 prod 확인)
+- [x] 전 구간 TLS, HSTS — Caddy가 Let's Encrypt 인증서로 TLS를 끝내고 80→443 리다이렉트(2026-12-15부터, 그 전은 ACM + ALB),
+      API가 HSTS 헤더, RDS는 CA 검증, Redis는 TLS(prod ElastiCache)
 - [x] RDS/Redis 프라이빗 서브넷, 보안그룹 SG 참조 최소권한 (§4) — RDS Single-AZ(db.t4g.micro, §12) +
       Redis 7.1(TLS+AUTH, cache.t4g.micro)까지 SG 참조 인그레스로 구축 완료. ECR(`lunote/api`)은
       IMMUTABLE 태그로 latest 금지 규칙을 레지스트리 단에서 강제 (2026-09-29, `infra/terraform/modules/{rds,elasticache,ecr}`)
-- [x] K8s: 비root 컨테이너, RBAC 최소권한, NetworkPolicy (2026-10-04 staging 적용 — 워크로드 SA는 K8s API 권한 없음)
+- [x] 컨테이너: 비root·읽기 전용 루트·capabilities 제거, 환경별 태스크 역할, IMDS hop limit 1 (§12 격리).
+      EKS 시절의 NetworkPolicy에 해당하는 컨테이너 간 네트워크 차단은 없다 — 한 호스트의 bridge 네트워크를 공유한다(감수)
 - [x] 이미지 취약점 스캔 — CI가 Trivy(HIGH/CRITICAL, 수정본 있는 것만)로 차단, `npm audit`은 경고 (2026-10-05 Phase 4).
       한계: `apps/api` 변경이 있는 커밋만 스캔한다 — 배포된 이미지의 신규 CVE는 잡지 못한다(2026-10-06 proxy-addr 사례), 주기 스캔은 Phase 5-2 후보
 - [ ] 감사 로그: 결제 상태 전이·관리자 행위 기록 (분쟁 대응 근거)
@@ -380,7 +333,7 @@ prod 승격 = overlays/prod의 SHA 두 줄(base ref + newTag) 변경 PR → 사�
 - **경로**: 앱 `DELETE /users/me`(비밀번호 재입력), 앱 없이 요청(Google Play 요건)은 이메일 → 관리자 `DELETE /admin/users/:id`(감사 로그).
 - **잡 payload**: 알림 메일 잡에는 이메일을 싣지 않는다(발송 시 조회) — 완료 잡이 Redis에 남기 때문(개인정보보호법 §21 지체 없는 파기).
 - **관리자 조회**: `POST /admin/users/lookup`(본문 `{ email }`) — 이메일을 URL에 싣지 않는다(요청 로그·트레이스에 남음).
-- **운영**: 정리 잡이 실패하면 같은 jobId로 add해도 무시되므로 `job.retry()` 또는 삭제 후 재등록한다. IRSA 권한 apply가 이미지 롤아웃보다 먼저여야 한다.
+- **운영**: 정리 잡이 실패하면 같은 jobId로 add해도 무시되므로 `job.retry()` 또는 삭제 후 재등록한다. 태스크 역할 권한 apply가 이미지 배포보다 먼저여야 한다.
 - **시스템 밖 잔존**: PortOne/PayPal의 결제자 정보, 관리자 메일함의 신규 문의 메일 — 처리방침(6-2)에 고지.
 - **TODO(2031-10)**: 보존기간 5년이 지난 거래 기록 파기 배치 — 첫 만료 전까지 구현.
 - **소셜 가입자**: 앱 탈퇴는 제공자 재로그인으로 재인증(토큰 sub = providerId, 발급 5분 이내). Apple은 재인증 code를 교환해 즉시 revoke(토큰 미저장),
@@ -432,116 +385,45 @@ prod 승격 = overlays/prod의 SHA 두 줄(base ref + newTag) 변경 PR → 사�
 - **도메인 `lunoteapp.com` / 번들 식별자 `com.lunoteapp` 확정 (2026-09-22)** — iOS/Android 동일.
   App Store 최초 등록 후 변경 불가하므로 등록 시 이 값 사용.
   (`app.json` 적용 완료 2026-10-09 — 소셜 콘솔 등록이 번들 ID에 묶이므로 등록 전에 교체했다.)
-- **환경 분리 (2026-09-17)**: EKS 클러스터 1개 + `staging`/`prod` 네임스페이스 분리.
-  근거·완화책은 배포 설계 스펙(`docs/superpowers/specs/` — 로컬 전용, git 추적 제외) §0.
-- **EKS 구성 (2026-10-04 구축)**: 클러스터 `lunote`, K8s **1.36**(Karpenter 1.14 지원 상한에 맞춤),
-  코어 노드그룹 AL2023 arm64 `t4g.medium` 1대(→ 2026-10-06 `t4g.large` 교체 결정, min 1/max 2, taint 없음), vpc-cni prefix delegation,
-  EBS CSI + gp3 기본 StorageClass. Karpenter NodePool `default`는 Spot 우선(on-demand 폴백)·arm64 전용·
-  c/m/r 5세대+·한도 16 vCPU/32Gi. Karpenter 노드 maxPods 20(2026-10-07 — EC2NodeClass에 없으면 ENI 기준
-  기본값이라 medium이 8개에서 막혀 DaemonSet이 못 뜬다. 110은 kube-reserved 메모리(11×maxPods+255Mi)가 2Gi 노드에 과함).
-  권한은 전부 IRSA(Karpenter·LBC·EBS CSI).
-  **책임 분리**: Terraform은 AWS 리소스만(`infra/terraform`), 클러스터 내부(Karpenter 1.14.1·AWS Load
-  Balancer Controller 3.5.0 차트, NodePool)는 `infra/k8s/platform/`의 커밋 파일을 ArgoCD가 관리(아래).
-  플랫폼 컴포넌트는 `karpenter.sh/nodepool DoesNotExist` affinity로 코어 노드에 고정.
-- **GitOps·시크릿 (2026-10-04 구축)**: ArgoCD 3.5(차트 10.9.6) **App of Apps** — 루트
-  (`infra/k8s/bootstrap/root-app.yaml`)가 `infra/k8s/apps/`를 감시하고, 플랫폼 컴포넌트 전부(ArgoCD 자신,
-  Karpenter, LBC, ESO, StorageClass, 환경 네임스페이스)를 `develop` 브랜치 기준으로 동기화한다.
-  automated + selfHeal, **자동 prune은 끔**(실수로 지운 파일이 NodePool 삭제로 이어지지 않게).
-  비HA 최소 구성(dex·notifications 없음), 외부 노출 없이 접속(2026-10-08부터 Tailscale Ingress — 아래 '관리 UI 접속').
-  External Secrets Operator 2.11.0: 컨트롤러에는 AWS 권한이 없고, 환경 네임스페이스의 SA `eso-reader`가
-  **환경별 IRSA 롤**(`lunote-eso-{staging,prod}` — `lunote/<env>/*` + `lunote/shared/redis` 읽기 전용)을
-  맡는다. 네임스페이스 `SecretStore`만 쓰므로 staging에서 prod 시크릿은 읽을 수 없다(AccessDenied 검증).
-  Redis 논리 DB: prod `/0`, staging `/1`. 코어 노드는 1대 유지(설치 후 메모리 requests ≈55%) —
-  Jenkins 도입 시 실측으로 재확인(아래 CI 항목), Prometheus 도입 시 재측정.
-- **staging 배포 (2026-10-04)**: `https://api-staging.lunoteapp.com`. 워크로드는
-  `infra/k8s/workloads/api/`의 Kustomize base + `overlays/staging`(prod overlay는 prod 배포 때 추가),
-  ArgoCD Application `api-staging`이 동기화한다(워크로드 앱은 prune 켬 — 해시 ConfigMap 정리).
-  - **워커는 API 프로세스에 통합 유지**(결정 변경 — 기존 구상은 별도 Worker Deployment): 큐가 관리자
-    이메일 전용이고 규모 가정이 ~50 MAU라 분리 이점이 작다. 큐 부하가 생기면 워커 진입점을 분리한다.
-  - **배포 순서**: sync-wave로 ExternalSecret·설정(−2) → `prisma migrate deploy` Job(Sync hook, −1) →
-    Deployment(0). 마이그레이션이 실패하면 롤아웃하지 않는다. PreSync hook은 같은 앱의 ExternalSecret보다
-    먼저 실행돼 최초 배포에서 Secret이 없어 실패하므로 쓰지 않는다.
-  - **배치**: 앱 파드는 Karpenter 노드에만(`nodeSelector karpenter.sh/nodepool: default`) — RDS/Redis
-    인그레스가 참조하는 `lunote-app` SG는 Karpenter 노드에만 붙는다. 비root(uid 1000)·읽기 전용 루트·
-    capabilities drop ALL. probe는 readiness만 `/health`, liveness는 TCP(DB 장애로 재시작 루프 방지).
-  - **DB TLS**: node-postgres는 `sslmode=require`에서 인증서를 검증한다. RDS CA 번들을 ConfigMap으로
-    마운트하고 `NODE_EXTRA_CA_CERTS`로 신뢰시킨다(검증을 끄지 않는다).
+- **환경 분리 (2026-09-17, 2026-12-15 개정)**: staging과 prod는 **같은 ECS 호스트 위의 별도 서비스**다
+  (`api-staging` 호스트 포트 3001, `api-prod` 3000). 시크릿은 `lunote/staging/app`·`lunote/prod/app`이고
+  태스크 역할·실행 역할·첨부 버킷도 환경별이다. 한 커널을 공유하는 데 따른 격리 장치는
+  아래 'EKS → ECS 전환'의 격리 항목. (전환 전에는 EKS 클러스터 1개의 네임스페이스 분리였다.)
+- **API 실행 구성**:
+  - **워커는 API 프로세스에 통합 유지**(기존 구상은 별도 워커): 큐가 관리자 이메일·푸시 전용이고 규모 가정이 ~50 MAU라
+    분리 이점이 작다. 큐 부하가 생기면 워커 진입점을 분리한다.
+  - **대수**: prod·staging 각 1대. 오토스케일링은 없다(호스트 한 대, 호스트 포트 고정).
+  - **컨테이너**: 비root(uid 1000)·읽기 전용 루트·capabilities drop ALL. 컨테이너 헬스체크는 포트가 열렸는지만 본다 —
+    `/health`는 DB가 죽으면 503이라 그것으로 판정하면 DB 장애가 재시작 루프가 된다. 트래픽에서 빼는 판단은 Caddy가 `/health`로 한다.
+  - **DB TLS**: node-postgres는 `sslmode=require`에서 인증서를 검증한다. RDS CA 번들을 이미지에 넣고
+    `NODE_EXTRA_CA_CERTS`로 신뢰시킨다(검증을 끄지 않는다).
   - **Redis**: `REDIS_URL`의 스킴(rediss=TLS)·AUTH·경로(논리 DB)를 BullMQ 연결 옵션으로 변환.
-  - **격리**: 네임스페이스별 ResourceQuota·LimitRange·NetworkPolicy 기본 거부(vpc-cni
-    `enableNetworkPolicy`), PriorityClass(prod 1000 / staging 100). API에는 ALB 서브넷→3000, DNS,
-    프라이빗 서브넷 5432/6379, 외부 443/587만 허용.
-  - **진입**: ALB 1대를 staging/prod가 공유(Ingress group·이름 `lunote`), 서울 리전 `*.lunoteapp.com`
-    ACM을 호스트명으로 자동 탐색, DNS는 Terraform이 ALB를 이름으로 조회해 alias. PortOne 웹훅 경로는
-    `/payments/portone/webhook`(발신 IP allowlist는 미적용 — 서명 검증 + 조회 교차검증으로 방어).
-  - **권한**: API IRSA 롤 `lunote-api-{staging,prod}` — 자기 환경 첨부 버킷의 객체 Put/Get만.
-  - 첫 이미지는 로컬 수동 빌드(arm64, git SHA 태그). CI 자동화는 A3. 신규 비용 ≈$30/월(ALB + Spot 노드 1대).
-- **CI (2026-10-05 결정)**: Jenkins(차트 5.9.65) 컨트롤러 1개를 코어 노드에 둔다. **코어 노드는 1대 유지** —
-  실측(설치 전 노드 실사용 1447Mi/3.8GiB, 설치·빌드 후 가용 1341Mi)상 컨트롤러(requests 1Gi, limit 1.5Gi)가
-  들어간다. 단 스케줄링 기준인 requests는 2964Mi/3288Mi(90%)라 남은 예약 여유는 ≈320Mi — 코어 노드에 컴포넌트를
-  더 올리려면 증설이 먼저다. t4g는 가격이 메모리에
-  정비례해 scale up(t4g.large)과 2대 증설의 비용이 같으므로(≈+$30/월) 증설은 Phase 5로 미룬다(→ 2026-10-06 t4g.large 교체 결정). 설정은 JCasC + Job DSL로 `infra/k8s/platform/jenkins/values.yaml`에 둔다.
-  트리거는 **GitHub 웹훅** — 공유 ALB에 `ci-hooks.lunoteapp.com/github-webhook/` 규칙 하나만 열고(GitHub 발신
-  IP 조건 + HMAC-SHA256 서명 검증), UI는 노출하지 않는다(tailnet 전용 — '관리 UI 접속'). 빌더는 **BuildKit rootless**
-  (기존 구상 Kaniko는 2025-06 아카이브). GitHub 쓰기는 deploy key(배포 저장소 `So1ky/lunote-deploy` 전용), ECR push는 에이전트 SA의
-  IRSA(`lunote-jenkins-agent`). 시크릿은 `lunote/shared/jenkins` → ESO(`lunote-eso-jenkins`).
-  e2e 의존 서비스는 빌드 Pod 사이드카(S3는 S3Mock — MinIO 공개 이미지 배포 중단).
-- **staging Redis 분리 (2026-10-06 결정)**: staging은 네임스페이스 안의 Redis Pod(`redis:7.4-alpine`, 비영속,
-  NetworkPolicy로 api Pod만 접속)를 쓰고 ElastiCache는 prod 전용이다. 논리 DB 번호(`/0`·`/1`)는 같은 비밀번호로
-  서로 접속할 수 있어 권한 경계가 아니었다. `lunote-eso-staging` 롤에서 `lunote/shared/redis` 읽기를 뺐다.
+  - **권한**: 태스크 역할 `lunote-api-{staging,prod}` — 자기 환경 첨부 버킷의 객체 Put/Get만.
+  - **진입**: PortOne 웹훅 경로는 `/payments/portone/webhook`(발신 IP allowlist는 미적용 — 서명 검증 + 조회 교차검증으로 방어).
+- **staging Redis 분리 (2026-10-06 결정)**: staging은 같은 태스크 안의 Redis 컨테이너(`redis:7.4-alpine`, 비영속)를 쓰고
+  ElastiCache는 prod 전용(논리 DB `/0`)이다. 논리 DB 번호는 같은 비밀번호로 서로 접속할 수 있어 권한 경계가 아니었다.
   잃는 것: staging이 ElastiCache(TLS+AUTH) 접속 경로를 검증하지 않는다 — URL 변환은 단위 테스트가 본다.
-  위의 "Redis 논리 DB: prod `/0`, staging `/1`"은 prod `/0`만 유효하다.
-- **prod 배포 (2026-10-06)**: `https://api.lunoteapp.com`. `overlays/prod` = HPA(2~4, CPU 70%) + PDB(minAvailable 1)
-  + 노드 분산(hostname 강제 — `minDomains: 2`로 노드가 1대뿐이면 Pending, `matchLabelKeys: [pod-template-hash]`로 롤링 중 옛 세대 제외; AZ는 가능하면) + CPU request 250m. Deployment의 `replicas`는 오버레이가 지운다(HPA와
-  ArgoCD selfHeal이 서로 되돌리지 않게) — 그래서 `infra-power.sh` wake가 prod API를 2로 직접 올린다(HPA는 0에서
-  동작하지 않는다). Service·Ingress는 staging처럼 `namespaces` 앱, `api-prod`는 AppProject `prod-api`(prod
-  네임스페이스, 오버레이가 만드는 8종 + 표시용 Pod·ReplicaSet). HPA용 metrics-server는 EKS 애드온(replicas 1, 코어 노드, requests 100Mi) —
-  적용 후 코어 메모리 requests 실측 2924Mi/3288Mi(89%)라 **Prometheus 도입 전에 코어 증설이 필요하다**.
-  Redis는 ElastiCache 논리 DB `/0`. BullMQ 워커는 Pod마다 돈다(경쟁 소비).
 - **rate limit 저장소 (2026-10-06 결정)**: 프로덕션은 카운터를 Redis에 둔다(`@nest-lab/throttler-storage-redis`) —
-  Pod마다 메모리에 세면 한도가 Pod 수만큼 느슨해진다. Redis 장애 시에는 통과(fail-open)시키고 요청이 대기하지 않게
+  프로세스마다 메모리에 세면 한도가 프로세스 수만큼 느슨해진다. Redis 장애 시에는 통과(fail-open)시키고 요청이 대기하지 않게
   오프라인 큐를 끈다. 로컬·테스트는 인메모리.
-- **prod 부하 테스트·HPA 수치 (2026-10-08 실측)**: 사용자 Mac → ALB, k6 도착률 실행기, 읽기 위주 + 메일 없는 쓰기(테스트 창 동안만
-  전역 한도 `THROTTLE_DEFAULT_LIMIT` 상향). 20 RPS 10분: 클라이언트 P95 111ms·에러율 0%(합격 기준 500ms·1%), 서버 P95 24ms.
-  계단 스트레스에서 172 RPS(Pod 4, 서버 P95 140ms)까지 정상, ≈218 RPS에서 P95 3.3s로 꺾임. 첫 병목은 **노드 CPU** — Karpenter가 고른
-  1 vCPU 노드 2대에 API Pod가 2개씩 들어가 노드 CPU 100%(RDS CPU 18%, 메모리 Pod당 최대 199Mi). 파생 증상: 트랜잭션 풀 대기 초과(P2028) 500,
-  readiness 타임아웃(1s)으로 Pod가 ALB에서 빠지는 연쇄. **HPA는 2~4·CPU 70%·requests 250m 그대로 둔다** — 한계가 예상 트래픽의 수백 배이고,
-  maxReplicas를 올리면 5번째 Pod부터 새 노드가 붙어 늘어나지만 출시 초기에는 불필요(사용자 결정). 재측정 시점: 실사용 피크가 80 RPS를 넘을 때
-  또는 데이터가 쌓여 서버 P95가 눈에 띄게 오를 때. 측정에서 빠진 것: 결제·실제 S3 업로드·메일, 빈 DB(쿼리가 가벼움).
-- **코어 노드 t4g.large (2026-10-06 결정)**: 관측성 스택(≈2.4GiB requests)을 올리기 위해 코어 노드그룹 인스턴스를 t4g.medium→**t4g.large**(1대 유지)로
-  교체한다. 2대 증설과 비용이 같고(+$30/월), 1대면 전원 스크립트·PV·AZ 구조가 그대로다. 노드 교체 시 플랫폼 컴포넌트만 수 분 중단 — API Pod는
-  Karpenter 노드라 사용자 서비스는 영향 없다. 잃는 것: 단일 장애점 유지(기존 수용).
-- **관측성 스택 (2026-10-06 결정)**: `monitoring` 네임스페이스는 Pod Security privileged + warn/audit baseline(node-exporter hostPath).
-  `tailscale`은 **baseline**(2026-10-08 수정 — Ingress 프록시는 userspace 모드라 NET_ADMIN·privileged가 없다. Connector·egress 프록시처럼
-  kernel 모드를 쓰게 되면 privileged로 올린다). Loki·Tempo는 S3 + IRSA(버킷 단위), WAL용 PVC 10Gi. Grafana persistence 끔(대시보드·규칙은 git). RDS ingress에
-  **코어 노드 SG를 추가**한다(Grafana PostgreSQL 데이터소스) — 노드 단위 허용이므로 monitoring NetworkPolicy로 Grafana Pod만 5432 egress 허용.
-  ServiceMonitor·PrometheusRule·대시보드는 별도 ArgoCD 앱 `monitoring-config`. 알림 채널은 디스코드(`webhook_url_file`, URL은 ESO). RDS 지표는
-  CloudWatch 데이터소스(exporter Pod 없음, ≈$1/월). Alloy는 Deployment 1개(API 경유 수집이라 노드 로컬 불필요).
-- **관리 UI 접속 (2026-10-06 결정)**: Tailscale Operator + `ingressClassName: tailscale` Ingress(argocd·grafana·jenkins). ArgoCD 서버는 `server.insecure: true`
-  (프록시가 TLS 종료, 클러스터 내부 홉). 대안 기각: ALB + Cognito OIDC(관리 UI 공개 노출·2중 로그인), port-forward 재연결 스크립트(노트북만).
-- **관리자 웹 상시 배포 (2026-10-12 결정)**: `apps/admin-web`를 Caddy 컨테이너(비root·8080·읽기 전용 루트)로 prod 네임스페이스에 1대 띄우고
-  Tailscale Ingress `https://admin.tail3e8320.ts.net`로 tailnet에만 노출한다. 프록시 태그는 **`tag:admin-web`**(관리 UI 3개의 `tag:k8s`와 분리) —
-  grants `autogroup:member → tag:admin-web:443`, `autogroup:admin → tag:k8s:443`으로 기획자(초대 member)는 관리자 웹만 닿는다.
-  브라우저는 공개 `api.lunoteapp.com`을 직접 호출(`CORS_ORIGINS`에 ts.net 오리진 1개). 이미지는 사람이 `scripts/admin-web-release.sh`로
-  arm64 빌드·ECR `lunote/admin-web` push 후 `workloads/admin-web/kustomization.yaml`의 `newTag` PR로 배포(ArgoCD `admin-web-prod`, 프로젝트 `prod-api` 재사용).
-  기각: Caddy가 `/api`를 클러스터 내부로 중계(API base NP 수정·클라이언트 IP 유실, 관리자 API가 공개인 사실은 그대로), S3/CloudFront 공개 호스팅(tailnet 뒤에 둘 수 없음),
-  Jenkins 잡(빌드 빈도 낮음 — 월 2회 넘으면 추가). S3 CORS는 안 바꾼다(첨부는 `<a>`·`<img>`로만 열어 CORS 비적용).
-- **코어 노드그룹 AZ 고정 (2026-10-05 결정)**: 코어 노드그룹은 `ap-northeast-2c` 서브넷 하나에만 둔다.
-  Jenkins·Prometheus·Loki·Tempo의 PV는 EBS라 한 AZ에 묶이는데, 노드그룹이 2 AZ에 걸쳐 있으면 노드 교체나 wake 때
-  노드가 다른 AZ에 떠 Pod가 Pending으로 남는다. 평상시 가용성은 같다. 잃는 것: 2c 장애 시 노드그룹이 2a에
-  노드를 자동으로 띄우지 못한다 — 수동 복구는 `envs/prod/eks.tf`의 AZ 이름을 2a로 바꿔 apply(Jenkins는
-  2c가 돌아올 때까지 Pending). 다만 RDS(Single-AZ)가 2c, NAT·Redis가 2a에 있어 지금은 어느 AZ가 죽어도
-  서비스가 멈추므로 결과는 달라지지 않는다. 2대로 늘려도 둘 다 2c에 뜬다(앱 워커는 Karpenter라 2 AZ 유지).
-  **RDS Multi-AZ 전환(누적 실결제 10건) 때 코어 노드·NAT·CoreDNS 분산·PV 배치를 함께 다시 정한다.**
-- **출시 전 비용 절감 (2026-10-04)**: 실사용자가 생기기 전까지 작업하지 않는 시간에는
-  `scripts/infra-power.sh sleep`으로 Karpenter 노드·코어 노드그룹(0대)·NAT Gateway·RDS(정지)를 내리고
-  `wake`로 올린다(≈$100/월분 정지). EKS 컨트롤 플레인·ALB·ElastiCache는 정지 기능이 없거나 번거로워 유지.
-  노드 수(desired)와 RDS 기동/정지는 Terraform이 관리하지 않는 운영 상태라 CLI로 바꾸고, NAT는
-  `enable_nat_gateway` 변수로 Terraform이 만든다/지운다. **실결제가 시작되면 사용하지 않는다.**
-- **가용성 방침 (2026-09-22 SPOF 검토, 2026-10-04 개정)**: RDS는 **Single-AZ로 운영하다
+- **부하 테스트 (2026-10-08, EKS 시절 실측)**: 1 vCPU 노드 2대·API 4개 구성에서 172 RPS까지 정상, ≈218 RPS에서 P95 3.3s로 꺾였고
+  첫 병목은 노드 CPU였다(RDS CPU 18%). **지금 구조(t4g.small 1대, API 1개)의 한계는 측정하지 않았다** — 이보다 낮다고 본다.
+  재측정 시점: 실사용 피크가 눈에 띄게 생기거나 느린 요청 알람이 울릴 때. 절차는 `loadtest/README.md`.
+- **관리자 웹 상시 배포 (2026-10-12 결정, 2026-12-15 ECS 이전)**: `apps/admin-web`의 정적 빌드를 Caddy 컨테이너(비root·8080·읽기 전용 루트)로
+  ECS 호스트에 1대 띄우고, 같은 태스크의 Tailscale 컨테이너가 `https://admin.tail3e8320.ts.net`으로 tailnet에만 노출한다
+  (Tailscale이 tailnet 인증서로 TLS를 끝낸다). 기기 태그는 **`tag:admin-web`**, grants `autogroup:member → tag:admin-web:443`으로
+  기획자(초대 member)는 관리자 웹만 닿는다. Tailscale 인증은 전용 OAuth 클라이언트(`lunote/shared/tailscale-admin-web`, 범위 auth_keys).
+  브라우저는 공개 `api.lunoteapp.com`을 직접 호출한다(`CORS_ORIGINS`에 ts.net 오리진 1개). 배포는 §9(수동 빌드 + `ecs.tf` 태그).
+  기각: Caddy가 `/api`를 내부로 중계(클라이언트 IP 유실, 관리자 API가 공개인 사실은 그대로), S3/CloudFront 공개 호스팅(tailnet 뒤에 둘 수 없음).
+  S3 CORS는 안 바꾼다(첨부는 `<a>`·`<img>`로만 열어 CORS 비적용).
+- **가용성 방침 (2026-09-22 SPOF 검토, 2026-10-04·12-15 개정)**: RDS는 **Single-AZ로 운영하다
   누적 실결제 10건 도달 시 Multi-AZ 전환** (`envs/prod/rds.tf`의 `multi_az` 속성 — 온라인 변경).
   데이터 유실 위험은 PITR(5분)로 Single-AZ에서도 동일, Multi-AZ가 더해주는 건 1~2분 자동
-  페일오버뿐이라 실사용자 발생 전까지 ≈$20/월을 아낀다. NAT는 단일 AZ 1개 유지(비용 우선,
-  2026-12-02부터 fck-nat 인스턴스 — §4), Redis 단일 노드 유지(인앱 알림 DB-first 설계로 완화됨).
+  페일오버뿐이라 실사용자 발생 전까지 ≈$20/월을 아낀다. Redis 단일 노드 유지(인앱 알림 DB-first 설계로 완화됨).
+  컴퓨트는 호스트 1대(2a)라 그 자체가 단일 장애점이다 — 아래 '감수하는 것'과 '되돌리는 기준'.
+- **EKS 시절의 결정 기록**: EKS·Karpenter 구성, ArgoCD App of Apps·External Secrets, Jenkins CI와 deploy key 울타리,
+  Prometheus·Grafana·Loki·Tempo 스택, Tailscale Operator 관리 UI, 코어 노드 크기·AZ 고정, 수면 모드 스크립트는
+  2026-12-15 철거와 함께 이 문서에서 뺐다. 근거가 필요하면 git 이력의 이 문서(철거 PR #285 이전)를 본다.
 - **EKS → ECS(EC2 한 대) 전환 (2026-12-15 결정)**: EKS는 학습 목적으로 골랐고 그 목적은 끝났다. 11월 청구 $273.31에서
   워크로드가 도는 Spot 노드는 $8.28인데 그것을 돌리는 플랫폼(EKS 요금 $72 + 코어 노드 $39.89 + EBS $9.85)이 $122다. 트래픽이
   거의 없으므로 **비용을 최우선으로 하고 AZ 분산을 포기한다**(사용자 결정). 전환 후 월 약 $96~100 예상(세전 추정치, 전환 전 ≈$231).
@@ -559,7 +441,7 @@ prod 승격 = overlays/prod의 SHA 두 줄(base ref + newTag) 변경 PR → 사�
     이미지 태그만 바꿔 등록 → 마이그레이션 → 서비스 갱신을 한다. 이유: staging과 prod가 서버 한 대를 공유해서, 임의의 컨테이너 설정
     (특권·호스트 마운트)을 등록·실행할 수 있는 주체는 서버 전체 권한을 갖는다 — CI가 정할 수 있는 것을 "어느 태그를 올릴지"로 줄였다.
     Lambda 역할은 환경별이고 `iam:PassRole`을 자기 환경의 태스크·실행 역할로만 한다. Lambda 코드는 Terraform apply로만 바뀐다.
-    ECR 태그는 **git SHA 40자**(Jenkins는 12자 — 병행 기간에 불변 태그가 충돌하지 않는다). 마이그레이션은 전용 태스크 정의
+    ECR 태그는 **git SHA 40자**(Jenkins 시절 이미지는 12자). 마이그레이션은 전용 태스크 정의
     `lunote-api-<env>-migrate` — API 정의는 호스트 포트가 고정이라 서비스가 떠 있는 동안 같은 정의로 태스크를 더 띄울 수 없다.
     prod 승격은 staging에서 **지금 돌고 있는** SHA만 받는다. Terraform이 골격을 바꾸면 Lambda의 원본 ARN도 같은 apply로 바뀌고,
     서비스에는 다음 배포 때 반영된다. 기각: CI가 직접 태스크 정의 등록(위 이유), 배포마다 사람이 terraform apply(자동 배포 불가).
@@ -587,8 +469,8 @@ prod 승격 = overlays/prod의 SHA 두 줄(base ref + newTag) 변경 PR → 사�
     관리자 웹 이전 → EKS·Karpenter·Jenkins·ArgoCD·관측 스택·ALB·NAT 철거.
     **철거는 관찰 기간 없이 전환 당일(2026-12-15)에 시작했다**(사용자 결정). 계획은 3~7일 관찰이었으나 실사용자가 0명이라
     병행 요금(하루 약 $5)을 내며 기다릴 이유가 없고, ECS 쪽 문제는 ECS에서 고치면 된다고 판단했다. 감수한 것: 철거 뒤에는
-    EKS로 되돌릴 수 없고, ECS에서 PortOne 조회 API로 나가는 호출은 실결제 없이 확인하지 못한 채 철거한다.
-    이 문서의 §3·§4·§8·§9·§10과 아래 EKS 관련 항목은 철거 직후의 정리 PR에서 ECS 기준으로 다시 쓴다.
+    EKS로 되돌릴 수 없고, ECS에서 PortOne 조회 API로 나가는 호출은 실결제 없이 확인하지 못한 채 철거했다
+    (첫 실결제 때 확인한다). **철거 완료 2026-12-16**: 전체 `terraform plan` 변경 없음, EKS·ALB·NAT 0개.
 - **앱 최소 지원 OS**: Expo SDK 57(RN 0.86) 기준 iOS 15.1 이상. 출시 시 확정한다.
 
 ## 13. 로드맵
@@ -613,6 +495,8 @@ prod 승격 = overlays/prod의 SHA 두 줄(base ref + newTag) 변경 PR → 사�
 | **B2. 핵심 플로우** | 문의 등록(사진/파일 업로드), 견적 확인, PortOne 결제 화면, 상태 추적 | 로컬 백엔드 대상 전체 플로우 동작 |
 | **B3. 관리자 & 마감** | 관리자 화면(문의 처리, 견적 발송, 대시보드), 푸시 알림, 다국어(i18n) | 실 API 대상 E2E 완료 |
 | **B4. 출시** | EAS 프로덕션 빌드, 스토어 심사 대응 | App Store / Play Store 출시 |
+
+이 표는 2026-07 계획 당시의 기록이다. A2·A3의 EKS·Jenkins·ArgoCD·ALB는 2026-12-15에 ECS·GitHub Actions·Caddy로 바뀌었다(§12).
 
 순서 규칙: A1이 첫 삽 (앱이 붙을 API 계약이 먼저). 인프라(A2~A4)는 A1이 동작한 뒤.
 B4(출시)는 A4(운영 준비) 완료가 선행 조건 — 알림/대응 체계 없이 실결제 서비스를 열지 않는다.

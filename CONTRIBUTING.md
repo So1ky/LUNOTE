@@ -6,9 +6,8 @@
 
 `README.md`의 브랜치 전략을 따른다. 요약:
 
-- `develop` — 통합 브랜치이자 배포 기준. feature/fix 브랜치의 PR 대상. ArgoCD prod 앱도 이 브랜치의 prod 오버레이를 본다.
-  **prod 승격 PR도 `develop` 대상**(2026-10-11 PR #212를 main으로 올려 반영되지 않았던 실수의 재발 방지).
-- `main` — 배포에 쓰이지 않는다. 승격 PR의 대상이 아니다.
+- `develop` — 통합 브랜치이자 배포 기준. feature/fix 브랜치의 PR 대상. staging 자동 배포와 prod 승격 워크플로 모두 이 브랜치에서만 돈다.
+- `main` — 배포에 쓰이지 않는다.
 - `feature/<이슈번호>-<설명>` / `fix/<설명>` — 작업 단위 브랜치. 병합 후 삭제한다.
 
 ## 커밋 컨벤션 — Conventional Commits
@@ -25,9 +24,9 @@
 | `refactor` | 동작 변경 없는 구조 개선 |
 | `test` | 테스트 추가/수정 |
 | `chore` | 빌드, 의존성, 설정 |
-| `infra` | Terraform/K8s/CI 변경 |
+| `infra` | Terraform/CI 변경 |
 
-scope는 `api`, `mobile`, `terraform`, `k8s` 등 디렉토리 기준.
+scope는 `api`, `mobile`, `terraform`, `infra` 등 디렉토리 기준.
 예: `feat(api): PortOne 웹훅 멱등성 처리 추가`, `infra(terraform): RDS 모듈 작성`
 
 ## PR 규칙

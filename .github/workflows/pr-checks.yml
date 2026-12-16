@@ -1,6 +1,6 @@
 name: PR 검사
 
-# 배포 권한이 없는 검사 전용 워크플로 (배포는 deploy-api.yml, 전환이 끝날 때까지 Jenkins + ArgoCD 병행 — docs/ARCHITECTURE.md §9·§12).
+# 배포 권한이 없는 검사 전용 워크플로 (배포는 deploy-api.yml — docs/ARCHITECTURE.md §9).
 # fork PR의 코드를 실행하므로 pull_request_target과 시크릿을 쓰지 않는다.
 on:
   pull_request:
