@@ -11,15 +11,15 @@ output "public_subnet_ids" {
 }
 
 output "rds_endpoint" {
-  value = module.rds.endpoint
+  value = one(module.rds[*].endpoint)
 }
 
 output "rds_master_secret_arn" {
-  value = module.rds.master_user_secret_arn
+  value = one(module.rds[*].master_user_secret_arn)
 }
 
 output "redis_endpoint" {
-  value = module.redis.endpoint
+  value = one(module.redis[*].endpoint)
 }
 
 output "ecr_repository_url" {

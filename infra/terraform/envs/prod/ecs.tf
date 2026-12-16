@@ -119,6 +119,8 @@ module "ecs_host" {
     }
   }
 
+  stopped = var.paused
+
   tailscale = {
     secret_arn = aws_secretsmanager_secret.tailscale_admin_web.arn
     # → https://admin.tail3e8320.ts.net (API의 CORS_ORIGINS와 같아야 한다)

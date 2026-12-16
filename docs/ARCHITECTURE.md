@@ -256,6 +256,7 @@ prod 승격 = deploy-api.yml 수동 실행(SHA 입력) → environment `prod` �
 - **구조 (2026-12-15 전환)**: 컴퓨트는 EC2 `t4g.small` 1대, ALB·NAT·EKS 없음. 고정비는 호스트 + RDS(db.t4g.micro Single-AZ ≈$21) +
   ElastiCache(cache.t4g.micro ≈$16) + 공인 IPv4 1개 + EBS 30GiB + Secrets Manager·Route53·CloudWatch.
   **예상 월 ≈$96~100**(세전, 전환 설계 추정치 — 실측은 일일 비용 알림으로 확인해 이 줄을 갱신한다). 전환 전은 ≈$231.
+- **정지 모드 (2026-12-16~)**: 실사용자가 생길 때까지 RDS·ElastiCache를 지우고 호스트를 정지해 월 ≈$12만 남긴다(§12 '정지 모드').
 - 매출 발생 전 고정비이므로 일일 비용 알림(§8)과 월 청구서로 실측·기록한다.
 - **이력**: 2026-10-04 EKS 구축(≈$190/월) → 10-06 관측성 스택(+≈$35) → 11월 청구 $273.31 →
   12-02 NAT Gateway를 fck-nat 인스턴스로(≈-$38) → 12-15 EKS·ALB·NAT 철거. 11월 청구에서 워크로드가 도는 Spot 노드는 $8.28인데
@@ -471,6 +472,26 @@ prod 승격 = deploy-api.yml 수동 실행(SHA 입력) → environment `prod` �
     병행 요금(하루 약 $5)을 내며 기다릴 이유가 없고, ECS 쪽 문제는 ECS에서 고치면 된다고 판단했다. 감수한 것: 철거 뒤에는
     EKS로 되돌릴 수 없고, ECS에서 PortOne 조회 API로 나가는 호출은 실결제 없이 확인하지 못한 채 철거했다
     (첫 실결제 때 확인한다). **철거 완료 2026-12-16**: 전체 `terraform plan` 변경 없음, EKS·ALB·NAT 0개.
+- **정지 모드 (2026-12-16 결정) — 지금 서비스는 내려가 있다**: 실사용자가 0명이라 약 한 달간 서버를 내려 비용을 줄인다
+  (기획 요청, 사용자 결정 — DB에 지킬 데이터가 없으므로 최대한 줄인다). 스위치는 `envs/prod`의 변수 `paused` 하나다.
+  - **내리는 것**: RDS는 최종 스냅샷(`rds_snapshot_name`)만 남기고 삭제, ElastiCache 삭제, ECS 호스트는 **인스턴스 정지**(삭제 아님),
+    Route53 상태 검사와 "데이터 없음 = 장애"로 보는 알람 2개 삭제. 월 ≈$53 절감(추정), 남는 고정비 월 ≈$12
+    (호스트 디스크·Elastic IP·시크릿·도메인 영역·알람·보관 용량). 랜딩 페이지(CloudFront)는 그대로 열린다.
+  - **호스트를 지우지 않는 이유**: 루트 디스크에 Let's Encrypt 인증서와 Tailscale 기기 등록이 있다. 지우면 다시 켤 때 관리자 웹 이름이
+    다시 꼬이고(2026-12-15 `admin-1` 사고) 공인 IP가 바뀐다. 추가 절감은 월 ≈$6뿐이다.
+  - **감수하는 것**: 스토어에 공개된 앱은 로그인·가입이 안 된다. staging·관리자 웹도 함께 내려간다. RDS 자동 백업(5분 단위 복구 이력)은
+    사라지고 스냅샷 하나만 남는다. 정지 중 `apps/api`를 develop에 머지하면 배포 워크플로가 실패로 끝난다(켠 뒤 다시 실행).
+    **스냅샷 복원 경로는 켜는 날 처음 실행한다.**
+  - **내리는 절차**: RDS 삭제 보호 때문에 apply가 두 번이다. ① `-var paused=false -var rds_deletion_protection=false`로 보호만 해제
+    ② 기본값(`paused = true`)으로 apply.
+  - **다시 켜는 절차**: `paused` 기본값을 `false`로 바꿔 apply — RDS가 스냅샷에서 복원되고 ElastiCache·Redis 시크릿 버전·상태 검사·알람이
+    다시 만들어지며 호스트가 시작된다(약 30분). 호스트가 DB·Redis보다 먼저 켜져 API 태스크가 재시작을 반복하므로, 그게 싫으면
+    `-target=module.rds -target=module.redis -target=aws_secretsmanager_secret_version.redis`로 먼저 apply한 뒤 전체 apply를 한다.
+    `/health`가 `db`·`queue` up인지 확인하고, 아니면 RDS 주소가 `DATABASE_URL`과 같은지 →
+    Redis 시크릿(`lunote/shared/redis`, 정지 중에도 마지막 값이 남아 있다)의 주소가 새 ElastiCache와 같은지 →
+    태스크를 다시 띄웠는지(`aws ecs update-service --force-new-deployment`) 순으로 본다.
+    RDS는 스냅샷의 엔진 버전으로 복원된다(복원 때는 `engine_version`을 넘기지 않는다 — `modules/rds` 주석).
+    또 내릴 때는 `rds_snapshot_name`을 새 이름으로 바꾼다(같은 이름의 스냅샷은 만들 수 없다).
 - **앱 최소 지원 OS**: Expo SDK 57(RN 0.86) 기준 iOS 15.1 이상. 출시 시 확정한다.
 
 ## 13. 로드맵

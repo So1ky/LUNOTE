@@ -33,3 +33,15 @@ variable "multi_az" {
   type        = bool
   default     = true
 }
+
+variable "deletion_protection" {
+  description = "삭제 보호 — 정지 모드로 내리기 직전에만 false로 한 번 apply한다"
+  type        = bool
+  default     = true
+}
+
+variable "snapshot_name" {
+  description = "삭제할 때 남기는 최종 스냅샷 이름이자, 다시 만들 때 복원할 스냅샷. null이면 빈 DB로 만들고 최종 스냅샷은 <name>-final"
+  type        = string
+  default     = null
+}

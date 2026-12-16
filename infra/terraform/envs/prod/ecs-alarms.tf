@@ -106,7 +106,10 @@ resource "aws_cloudwatch_metric_alarm" "ecs_log" {
 
 # --- 바깥에서 보는 감시 ---
 # 호스트가 통째로 죽으면 로그 기반 알람은 울리지 않는다. DNS가 아니라 Elastic IP를 직접 본다.
+# 정지 모드에서는 상태 검사와 "데이터 없음 = 장애"로 보는 알람 두 개를 두지 않는다(내려간 동안 계속 울린다).
 resource "aws_route53_health_check" "api_prod" {
+  count = var.paused ? 0 : 1
+
   type              = "HTTPS"
   ip_address        = module.ecs_host.public_ip
   fqdn              = "api.${local.domain}" # Host 헤더와 SNI
@@ -122,6 +125,7 @@ resource "aws_route53_health_check" "api_prod" {
 }
 
 resource "aws_cloudwatch_metric_alarm" "api_prod_unreachable" {
+  count    = var.paused ? 0 : 1
   provider = aws.us_east_1
 
   alarm_name        = "lunote-api-prod-unreachable"
@@ -129,7 +133,7 @@ resource "aws_cloudwatch_metric_alarm" "api_prod_unreachable" {
 
   namespace   = "AWS/Route53"
   metric_name = "HealthCheckStatus"
-  dimensions  = { HealthCheckId = aws_route53_health_check.api_prod.id }
+  dimensions  = { HealthCheckId = aws_route53_health_check.api_prod[0].id }
   statistic   = "Minimum"
   period      = 60
 
@@ -143,6 +147,8 @@ resource "aws_cloudwatch_metric_alarm" "api_prod_unreachable" {
 }
 
 resource "aws_cloudwatch_metric_alarm" "ecs_host_status" {
+  count = var.paused ? 0 : 1
+
   alarm_name        = "lunote-ecs-host-status"
   alarm_description = "ECS 호스트 EC2 상태 검사 실패 — 서비스 전체가 이 한 대에 있다. 하드웨어 문제는 EC2가, OS 멈춤은 lunote-ecs-host-reboot 알람이 자동으로 처리한다. 복구되지 않으면 인스턴스 중지·시작"
 
@@ -239,4 +245,19 @@ resource "aws_cloudwatch_metric_alarm" "api_prod_log_volume" {
   treat_missing_data  = "notBreaching"
 
   alarm_actions = [aws_sns_topic.alerts.arn]
+}
+
+moved {
+  from = aws_route53_health_check.api_prod
+  to   = aws_route53_health_check.api_prod[0]
+}
+
+moved {
+  from = aws_cloudwatch_metric_alarm.api_prod_unreachable
+  to   = aws_cloudwatch_metric_alarm.api_prod_unreachable[0]
+}
+
+moved {
+  from = aws_cloudwatch_metric_alarm.ecs_host_status
+  to   = aws_cloudwatch_metric_alarm.ecs_host_status[0]
 }
